@@ -418,6 +418,7 @@ const cariKinds = {
  remittance:['Havale alındı','Satışçıdan gelen havale bakiyeyi artırır.'],
  payout:['Satışçıya ödeme','İşletmenin satışçıya yaptığı ödeme bakiyeyi azaltır.'],
  period_commission:['Dönem komisyonu','(Satılan kova − iade edilen kova) × 60 TL'],
+ return_commission:['Yalnızca iade','Seçilen iade dönemindeki her kova için bakiyeden 60 TL düşülür.'],
  depot_commission:['Depodan teslim','Girilen cironun %5’i satışçının alacağına eklenir.'],
  adjustment:['Düzeltme','Bakiyeyi artırmak için pozitif, azaltmak için negatif tutar girin.'],
  reversal:['İptal','Asıl kaydın ters hareketi eklenir.']
@@ -474,7 +475,7 @@ async function openCari(account = null, label = '') {
  const entry = content.querySelector('#cari-entry');
  const history = content.querySelector('#cari-history');
  const more = content.querySelector('#cari-more');
- const kinds = data.admin ? [...(data.has_opening ? [] : ['opening']),'period_commission','depot_commission','remittance','payout','adjustment'] : ['cash'];
+ const kinds = data.admin ? [...(data.has_opening ? [] : ['opening']),'period_commission','return_commission','depot_commission','remittance','payout','adjustment'] : ['cash'];
  const refresh = () => openCari(account,label);
  const restore = () => renderCariForm({entry,account,kinds,active,refresh});
  restore();
@@ -529,12 +530,16 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
   ${kinds.length>1?`<label class="field">Hareket türü<select name="kind">${kinds.map(kind=>`<option value="${kind}">${cariKinds[kind][0]}</option>`).join('')}</select></label>`:''}
   ${cash?'<label class="field">Müşteri adı soyadı<input name="customer" maxlength="160" required></label>':''}
   ${hasCommission?`<fieldset class="cari-fields" id="cari-period" hidden disabled>
-   ${dateField('start','Dönem başlangıcı')}
-   <label class="field">Satılan kova<input type="number" name="sold" min="0" max="1000000" step="1" inputmode="numeric" required></label>
+   <fieldset class="cari-fields" id="cari-sales">
+    ${dateField('start','Satış dönemi başlangıcı')}
+    ${dateField('sale_end','Satış dönemi bitişi',today)}
+    <label class="field">Satılan kova<input type="number" name="sold" min="0" max="1000000" step="1" inputmode="numeric" required></label>
+   </fieldset>
    <label class="field">İade edilen kova<input type="number" name="returned" min="0" max="1000000" step="1" inputmode="numeric" value="0" required></label>
-   <fieldset class="cari-fields" id="cari-returns" hidden disabled>
-    ${dateField('return_start','İade başlangıç tarihi')}
-    ${dateField('return_end','İade bitiş tarihi')}
+   <fieldset class="cari-fields" id="cari-returns">
+    <p class="hint">İade tarihlerini satış döneminden bağımsız seçebilirsiniz.</p>
+    ${dateField('return_start','İade başlangıç tarihi','',false)}
+    ${dateField('return_end','İade bitiş tarihi','',false)}
    </fieldset></fieldset>`:''}
   ${reversal?'':'<label class="field" id="cari-amount"><span>Tutar (TL)</span><input name="amount" inputmode="decimal" maxlength="16" required></label>'}
   <div id="cari-date">${dateField('date','<span>İşlem tarihi</span>',today)}</div>
@@ -549,7 +554,8 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
  const kind = () => select?.value || kinds[0];
  const describe = () => {
   const type = kind();
-  const period = type === 'period_commission';
+  const returnOnly = type === 'return_commission';
+  const period = type === 'period_commission' || returnOnly;
   const depot = type === 'depot_commission';
   entry.querySelector('#cari-effect').textContent = cariKinds[type][1];
   if (note) {
@@ -558,17 +564,20 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
   }
   if (!hasCommission) return;
   const fields = new FormData(form);
-  const returned = Number(form.elements.namedItem('returned').value);
-  const sold = form.elements.namedItem('sold').value;
+  const returnedField = form.elements.namedItem('returned');
+  const returned = Number(returnedField.value);
+  const sold = returnOnly ? '0' : form.elements.namedItem('sold').value;
   const amount = String(fields.get('amount') || '').replace(',','.');
-  const returns = form.querySelector('#cari-returns');
   const periodFields = form.querySelector('#cari-period');
   periodFields.hidden = periodFields.disabled = !period;
-  returns.hidden = returns.disabled = !period || returned <= 0;
+  const sales = form.querySelector('#cari-sales');
+  sales.hidden = sales.disabled = returnOnly;
+  returnedField.min = returnOnly ? '1' : '0';
+  for (const input of form.querySelectorAll('#cari-returns input')) input.required = returnOnly || returned > 0;
   const amountLabel = form.querySelector('#cari-amount');
   amountLabel.hidden = form.elements.namedItem('amount').disabled = period;
   amountLabel.querySelector('span').textContent = depot ? 'Depodan teslim cirosu (TL)' : 'Tutar (TL)';
-  form.querySelector('#cari-date span').textContent = period ? 'Dönem bitişi' : 'İşlem tarihi';
+  form.querySelector('#cari-date').hidden = form.elements.namedItem('date').disabled = period;
   form.querySelector('#cari-note').hidden = note.disabled = period || depot;
   form.querySelector('#cari-preview').textContent = period && sold !== ''
    ? 'Net komisyon: '+money((Number(sold)-returned)*60)
@@ -586,7 +595,8 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
   const values = new FormData(form);
   const amount = String(values.get('amount') || '').trim().replace(',','.');
   const type = kind();
-  const period = type === 'period_commission';
+  const returnOnly = type === 'return_commission';
+  const period = type === 'period_commission' || returnOnly;
   const depot = type === 'depot_commission';
   const positiveOnly = ['cash','remittance','payout','depot_commission'].includes(type);
   errorBox.textContent = '';
@@ -595,10 +605,18 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
    errorBox.textContent = 'Geçerli bir tutar girin. Kuruş için virgül kullanabilirsiniz.';
    return;
   }
-  const payload = {p_account:account,p_kind:type,p_date:values.get('date')};
+  const returned = Number(values.get('returned'));
+  const returnStart = values.get('return_start') || null;
+  const returnEnd = values.get('return_end') || null;
+  if (period && !returned && (returnStart || returnEnd)) {
+   errorBox.textContent = 'İade tarihlerini kullanmak için iade edilen kova sayısını girin.';
+   return;
+  }
+  const payload = {p_account:account,p_kind:returnOnly?'period_commission':type,
+   p_date:period ? values.get(returnOnly?'return_end':'sale_end') : values.get('date')};
   if (period) payload.p_details = {
-   start:values.get('start'),sold:Number(values.get('sold')),returned:Number(values.get('returned')),
-   return_start:values.get('return_start'),return_end:values.get('return_end')
+   start:values.get('start'),sold:Number(values.get('sold')),returned,
+   return_start:returnStart,return_end:returnEnd
   };
   else if (depot) payload.p_details = {revenue:amount};
   else Object.assign(payload,{p_amount:reversal?null:Number(amount),

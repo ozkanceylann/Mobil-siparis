@@ -70,7 +70,7 @@ try {
     balance += delta;
     data = String(entries.length+1);
     entries.unshift({id:data,kind:body.p_kind,delta:String(delta),date:body.p_date,
-     note:period?'100 kova satış · 10 kova iade':'Depodan teslim cirosu 7000,00 TL · %5 komisyon'});
+     note:period?(details.start?'100 kova satış · 10 kova iade':'5 kova iade × 60 TL'):'Depodan teslim cirosu 7000,00 TL · %5 komisyon'});
    }
    await route.fulfill({json:data});
   });
@@ -107,22 +107,32 @@ try {
    assert.equal(requests[1].p_reverses,'1');
    assert.equal(requests[1].p_amount,null);
    await page.getByLabel('Hareket türü').selectOption('period_commission');
-   await page.getByLabel('Dönem başlangıcı').fill('2026-10-01');
-   await page.getByLabel('Dönem bitişi').fill('2026-10-15');
+   await page.getByLabel('İade başlangıç tarihi').fill('2026-11-01');
+   await page.getByLabel('İade bitiş tarihi').fill('2026-11-15');
+   await page.getByLabel('Satış dönemi başlangıcı').fill('2026-11-13');
+   await page.getByLabel('Satış dönemi bitişi').fill('2026-11-30');
    await page.getByLabel('Satılan kova').fill('100');
    await page.getByLabel('İade edilen kova').fill('10');
-   await page.getByLabel('İade başlangıç tarihi').fill('2026-10-01');
-   await page.getByLabel('İade bitiş tarihi').fill('2026-10-15');
    await page.getByText(/Net komisyon:.*5\.400/).waitFor();
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
    await page.getByText('100 kova satış · 10 kova iade').waitFor();
-   assert.equal(requests[2].p_details.return_end,'2026-10-15');
+   assert.equal(requests[2].p_details.return_end,'2026-11-15');
+   assert.equal(requests[2].p_date,'2026-11-30');
    await page.getByLabel('Hareket türü').selectOption('depot_commission');
    await page.getByLabel('Depodan teslim cirosu (TL)').fill('7000');
    await page.getByText(/Komisyon:.*350/).waitFor();
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
    await page.getByText('Depodan teslim cirosu 7000,00 TL · %5 komisyon').waitFor();
    assert.equal(requests[3].p_details.revenue,'7000');
+   await page.getByLabel('Hareket türü').selectOption('return_commission');
+   assert.equal(await page.getByLabel('Satış dönemi başlangıcı').isVisible(),false);
+   await page.getByLabel('İade başlangıç tarihi').fill('2026-11-16');
+   await page.getByLabel('İade bitiş tarihi').fill('2026-11-17');
+   await page.getByLabel('İade edilen kova').fill('5');
+   await page.getByRole('button',{name:'Kaydet',exact:true}).click();
+   await page.getByText('5 kova iade × 60 TL').waitFor();
+   assert.equal(requests[4].p_date,'2026-11-17');
+   assert.deepEqual(requests[4].p_details,{start:null,sold:0,returned:5,return_start:'2026-11-16',return_end:'2026-11-17'});
   } else {
    await page.getByText(/Bağlantıyı kontrol edip tekrar deneyin/).waitFor();
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
