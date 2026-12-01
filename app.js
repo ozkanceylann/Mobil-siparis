@@ -417,6 +417,8 @@ const cariKinds = {
  cash:['Nakit tahsilat','Nakit tahsilat bakiyeyi azaltır.'],
  remittance:['Havale alındı','Satışçıdan gelen havale bakiyeyi artırır.'],
  payout:['Satışçıya ödeme','İşletmenin satışçıya yaptığı ödeme bakiyeyi azaltır.'],
+ period_commission:['Dönem komisyonu','(Satılan kova − iade edilen kova) × 60 TL'],
+ depot_commission:['Depodan teslim','Girilen cironun %5’i satışçının alacağına eklenir.'],
  adjustment:['Düzeltme','Bakiyeyi artırmak için pozitif, azaltmak için negatif tutar girin.'],
  reversal:['İptal','Asıl kaydın ters hareketi eklenir.']
 };
@@ -442,7 +444,7 @@ async function openCari(account = null, label = '') {
  const content = sheet.querySelector('#cari-content');
  if (!sheet.open) sheet.showModal();
  const active = () => content.isConnected && sheet.open && S.user === user;
- const {data,error} = await db.rpc('gazi_cari_statement',{p_account:account});
+ const {data,error} = await db.rpc('gazi_cari_statement',{p_account:account,p_before:null,p_extended:true});
  if (!active()) return;
  if (error) {
   content.innerHTML = '<p class="form-error" role="alert"></p><button type="button" class="secondary">Tekrar dene</button>';
@@ -472,7 +474,7 @@ async function openCari(account = null, label = '') {
  const entry = content.querySelector('#cari-entry');
  const history = content.querySelector('#cari-history');
  const more = content.querySelector('#cari-more');
- const kinds = data.admin ? [...(data.has_opening ? [] : ['opening']),'remittance','payout','adjustment'] : ['cash'];
+ const kinds = data.admin ? [...(data.has_opening ? [] : ['opening']),'period_commission','depot_commission','remittance','payout','adjustment'] : ['cash'];
  const refresh = () => openCari(account,label);
  const restore = () => renderCariForm({entry,account,kinds,active,refresh});
  restore();
@@ -492,7 +494,7 @@ async function openCari(account = null, label = '') {
     cancel.type = 'button';
     cancel.textContent = 'Hareketi iptal et';
     cancel.onclick = () => {
-     if (entry.querySelector('fieldset:disabled')) return;
+     if (entry.querySelector('form > fieldset')?.disabled) return;
      renderCariForm({entry,account,kinds:['reversal'],active,refresh,reversal:row,restore});
      entry.querySelector('[name="note"]').focus();
      entry.scrollIntoView({block:'nearest'});
@@ -506,7 +508,7 @@ async function openCari(account = null, label = '') {
    more.disabled = true;
    const status = content.querySelector('#cari-history-error');
    status.textContent = '';
-   const result = await db.rpc('gazi_cari_statement',{p_account:account,p_before:page.next});
+   const result = await db.rpc('gazi_cari_statement',{p_account:account,p_before:page.next,p_extended:true});
    if (!active()) return;
    more.disabled = false;
    if (result.error) status.textContent = cariError(result.error);
@@ -518,14 +520,26 @@ async function openCari(account = null, label = '') {
 function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
  const cash = kinds[0] === 'cash';
  const today = cariToday();
+ const dateField = (name,label,value='',required=true) => `<label class="field">${label}<input type="date"
+  name="${name}" min="1900-01-01" max="${today}" value="${value}" ${required?'required':''}></label>`;
+ const hasCommission = kinds.includes('period_commission');
  entry.innerHTML = `<h3>${reversal?'Hareketi iptal et':cash?'Nakit tahsilat kaydet':'Hareket ekle'}</h3>
   ${reversal?`<p>${esc(cariKinds[reversal.kind][0])} · #${esc(reversal.id)} · ${money(reversal.delta)}</p>`:''}
   <form><fieldset class="cari-fields">
   ${kinds.length>1?`<label class="field">Hareket türü<select name="kind">${kinds.map(kind=>`<option value="${kind}">${cariKinds[kind][0]}</option>`).join('')}</select></label>`:''}
   ${cash?'<label class="field">Müşteri adı soyadı<input name="customer" maxlength="160" required></label>':''}
-  ${reversal?'':'<label class="field">Tutar (TL)<input name="amount" inputmode="decimal" maxlength="16" required></label>'}
-  <label class="field">İşlem tarihi<input type="date" name="date" min="1900-01-01" max="${today}" value="${today}" required></label>
-  ${cash?'':'<label class="field"><span id="cari-note-label">Açıklama</span><textarea name="note" maxlength="500" rows="2"></textarea></label>'}
+  ${hasCommission?`<fieldset class="cari-fields" id="cari-period" hidden disabled>
+   ${dateField('start','Dönem başlangıcı')}
+   <label class="field">Satılan kova<input type="number" name="sold" min="0" max="1000000" step="1" inputmode="numeric" required></label>
+   <label class="field">İade edilen kova<input type="number" name="returned" min="0" max="1000000" step="1" inputmode="numeric" value="0" required></label>
+   <fieldset class="cari-fields" id="cari-returns" hidden disabled>
+    ${dateField('return_start','İade başlangıç tarihi')}
+    ${dateField('return_end','İade bitiş tarihi')}
+   </fieldset></fieldset>`:''}
+  ${reversal?'':'<label class="field" id="cari-amount"><span>Tutar (TL)</span><input name="amount" inputmode="decimal" maxlength="16" required></label>'}
+  <div id="cari-date">${dateField('date','<span>İşlem tarihi</span>',today)}</div>
+  ${cash?'':'<label class="field" id="cari-note"><span id="cari-note-label">Açıklama</span><textarea name="note" maxlength="500" rows="2"></textarea></label>'}
+  ${hasCommission?'<p id="cari-preview" class="hint" aria-live="polite"></p>':''}
   <p class="hint" id="cari-effect"></p><p class="form-error" role="alert"></p>
   <button class="primary" type="submit">${reversal?'İptali kaydet':'Kaydet'}</button>
   ${reversal?'<button class="text-btn" type="button">Vazgeç</button>':''}</fieldset></form>`;
@@ -534,13 +548,34 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
  const note = form.elements.namedItem('note');
  const kind = () => select?.value || kinds[0];
  const describe = () => {
-  entry.querySelector('#cari-effect').textContent = cariKinds[kind()][1];
+  const type = kind();
+  const period = type === 'period_commission';
+  const depot = type === 'depot_commission';
+  entry.querySelector('#cari-effect').textContent = cariKinds[type][1];
   if (note) {
-   note.required = ['adjustment','reversal'].includes(kind());
+   note.required = ['adjustment','reversal'].includes(type);
    entry.querySelector('#cari-note-label').textContent = note.required ? 'İşlem nedeni' : 'Açıklama (isteğe bağlı)';
   }
+  if (!hasCommission) return;
+  const fields = new FormData(form);
+  const returned = Number(form.elements.namedItem('returned').value);
+  const sold = form.elements.namedItem('sold').value;
+  const amount = String(fields.get('amount') || '').replace(',','.');
+  const returns = form.querySelector('#cari-returns');
+  const periodFields = form.querySelector('#cari-period');
+  periodFields.hidden = periodFields.disabled = !period;
+  returns.hidden = returns.disabled = !period || returned <= 0;
+  const amountLabel = form.querySelector('#cari-amount');
+  amountLabel.hidden = form.elements.namedItem('amount').disabled = period;
+  amountLabel.querySelector('span').textContent = depot ? 'Depodan teslim cirosu (TL)' : 'Tutar (TL)';
+  form.querySelector('#cari-date span').textContent = period ? 'Dönem bitişi' : 'İşlem tarihi';
+  form.querySelector('#cari-note').hidden = note.disabled = period || depot;
+  form.querySelector('#cari-preview').textContent = period && sold !== ''
+   ? 'Net komisyon: '+money((Number(sold)-returned)*60)
+   : depot && Number(amount)>0 ? 'Komisyon: '+money(Math.round(Number(amount)*5)/100) : '';
  };
  if (select) select.onchange = describe;
+ if (hasCommission) form.oninput = describe;
  if (restore) form.querySelector('[type="button"]').onclick = restore;
  describe();
  form.onsubmit = async event => {
@@ -550,16 +585,25 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
   const errorBox = form.querySelector('[role="alert"]');
   const values = new FormData(form);
   const amount = String(values.get('amount') || '').trim().replace(',','.');
-  const positiveOnly = ['cash','remittance','payout'].includes(kind());
+  const type = kind();
+  const period = type === 'period_commission';
+  const depot = type === 'depot_commission';
+  const positiveOnly = ['cash','remittance','payout','depot_commission'].includes(type);
   errorBox.textContent = '';
-  if (!reversal && (!/^-?[0-9]{1,12}(\.[0-9]{1,2})?$/.test(amount) ||
+  if (!period && !reversal && (!/^-?[0-9]{1,12}(\.[0-9]{1,2})?$/.test(amount) ||
       Number(amount) === 0 || (positiveOnly && Number(amount) < 0))) {
    errorBox.textContent = 'Geçerli bir tutar girin. Kuruş için virgül kullanabilirsiniz.';
    return;
   }
-  const payload = {p_account:account,p_kind:kind(),p_amount:reversal?null:Number(amount),
-   p_date:values.get('date'),p_customer:values.get('customer')?.trim() || null,
-   p_note:values.get('note')?.trim() || null,p_reverses:reversal?.id || null};
+  const payload = {p_account:account,p_kind:type,p_date:values.get('date')};
+  if (period) payload.p_details = {
+   start:values.get('start'),sold:Number(values.get('sold')),returned:Number(values.get('returned')),
+   return_start:values.get('return_start'),return_end:values.get('return_end')
+  };
+  else if (depot) payload.p_details = {revenue:amount};
+  else Object.assign(payload,{p_amount:reversal?null:Number(amount),
+   p_customer:values.get('customer')?.trim() || null,p_note:values.get('note')?.trim() || null,
+   p_reverses:reversal?.id || null});
   const userId = S.user.id;
   fields.disabled = true;
   try {
@@ -575,7 +619,7 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
     requestId = [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
     sessionStorage.setItem(key,requestId);
    }
-   const {error} = await db.rpc('gazi_cari_post',{p_request:requestId,...payload});
+   const {error} = await db.rpc(period || depot ? 'gazi_cari_commission' : 'gazi_cari_post',{p_request:requestId,...payload});
    if (error) throw error;
    sessionStorage.removeItem(key);
    if (active() && form.isConnected) {

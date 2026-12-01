@@ -62,6 +62,16 @@ try {
     entries.unshift({id:data,kind:body.p_kind,delta:String(delta),date:body.p_date,
      customer:body.p_customer,note:body.p_note,reverses_id:body.p_reverses});
    }
+   if (path.endsWith('/gazi_cari_commission')) {
+    requests.push(body);
+    const details = body.p_details;
+    const period = body.p_kind === 'period_commission';
+    const delta = period ? (details.sold-details.returned)*60 : Number(details.revenue)*0.05;
+    balance += delta;
+    data = String(entries.length+1);
+    entries.unshift({id:data,kind:body.p_kind,delta:String(delta),date:body.p_date,
+     note:period?'100 kova satış · 10 kova iade':'Depodan teslim cirosu 7000,00 TL · %5 komisyon'});
+   }
    await route.fulfill({json:data});
   });
   await page.goto('http://127.0.0.1:'+server.address().port);
@@ -96,6 +106,23 @@ try {
    await page.getByText('Açık borç yok').waitFor();
    assert.equal(requests[1].p_reverses,'1');
    assert.equal(requests[1].p_amount,null);
+   await page.getByLabel('Hareket türü').selectOption('period_commission');
+   await page.getByLabel('Dönem başlangıcı').fill('2026-10-01');
+   await page.getByLabel('Dönem bitişi').fill('2026-10-15');
+   await page.getByLabel('Satılan kova').fill('100');
+   await page.getByLabel('İade edilen kova').fill('10');
+   await page.getByLabel('İade başlangıç tarihi').fill('2026-10-01');
+   await page.getByLabel('İade bitiş tarihi').fill('2026-10-15');
+   await page.getByText(/Net komisyon:.*5\.400/).waitFor();
+   await page.getByRole('button',{name:'Kaydet',exact:true}).click();
+   await page.getByText('100 kova satış · 10 kova iade').waitFor();
+   assert.equal(requests[2].p_details.return_end,'2026-10-15');
+   await page.getByLabel('Hareket türü').selectOption('depot_commission');
+   await page.getByLabel('Depodan teslim cirosu (TL)').fill('7000');
+   await page.getByText(/Komisyon:.*350/).waitFor();
+   await page.getByRole('button',{name:'Kaydet',exact:true}).click();
+   await page.getByText('Depodan teslim cirosu 7000,00 TL · %5 komisyon').waitFor();
+   assert.equal(requests[3].p_details.revenue,'7000');
   } else {
    await page.getByText(/Bağlantıyı kontrol edip tekrar deneyin/).waitFor();
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
@@ -109,7 +136,7 @@ try {
   assert.deepEqual(errors,[]);
   await context.close();
  }
- console.log('PASS: seller and admin at 320px, amount validation, ledger display, remittance and reversal, retry request ID.');
+ console.log('PASS: seller and admin at 320px, amount validation, ledger display, remittance and reversal, period and depot commissions, retry request ID.');
 } finally {
  await browser?.close();
  server.close();
