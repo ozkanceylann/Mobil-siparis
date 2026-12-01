@@ -417,7 +417,7 @@ const cariKinds = {
  cash:['Nakit tahsilat','Nakit tahsilat bakiyeyi azaltır.'],
  remittance:['Havale alındı','Satışçıdan gelen havale bakiyeyi artırır.'],
  payout:['Satışçıya ödeme','İşletmenin satışçıya yaptığı ödeme bakiyeyi azaltır.'],
- period_commission:['Dönem komisyonu','(Satılan kova − iade edilen kova) × 60 TL'],
+ period_commission:['Hesap kesimi yap','(Satılan kova − iade edilen kova) × 60 TL'],
  return_commission:['Yalnızca iade','Seçilen iade dönemindeki her kova için bakiyeden 60 TL düşülür.'],
  depot_commission:['Depodan teslim','Girilen cironun %5’i satışçının alacağına eklenir.'],
  adjustment:['Düzeltme','Bakiyeyi artırmak için pozitif, azaltmak için negatif tutar girin.'],
