@@ -415,7 +415,7 @@ const cariAdminId = '9775e1fa-43ea-42d7-8d86-848df4e42fff';
 const cariKinds = {
  opening:['Açılış bakiyesi','Alacak için pozitif, borç için negatif tutar girin.'],
  cash:['Nakit tahsilat','Nakit tahsilat bakiyeyi azaltır.'],
- remittance:['Havale alındı','Satışçıdan gelen havale bakiyeyi artırır.'],
+ remittance:['Havale alındı','Satışçıya havaleyle ödenen tutar bakiyeyi azaltır.'],
  payout:['Satışçıya ödeme','İşletmenin satışçıya yaptığı ödeme bakiyeyi azaltır.'],
  period_commission:['Hesap kesimi yap','(Satılan kova − iade edilen kova) × 60 TL'],
  return_commission:['Yalnızca iade','Seçilen iade dönemindeki her kova için bakiyeden 60 TL düşülür.'],

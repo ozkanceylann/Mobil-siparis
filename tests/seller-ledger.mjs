@@ -55,7 +55,7 @@ try {
      dropResponse = false;
      return route.abort();
     }
-    const delta = {cash:-body.p_amount,remittance:body.p_amount,reversal:-Number(entries[0]?.delta)}[body.p_kind];
+    const delta = {cash:-body.p_amount,remittance:-body.p_amount,reversal:-Number(entries[0]?.delta)}[body.p_kind];
     balance += delta;
     if (body.p_reverses) entries[0].reversed = true;
     data = String(entries.length+1);
@@ -98,7 +98,7 @@ try {
   await page.getByLabel('Tutar (TL)').fill('100,25');
   await page.getByRole('button',{name:'Kaydet',exact:true}).click();
   if (admin) {
-   await page.getByText('İşletmenin satışçıya borcu').waitFor();
+   await page.getByText('Satışçının işletmeye borcu').waitFor();
    assert.equal(requests[0].p_account,seller);
    await page.getByRole('button',{name:'Hareketi iptal et',exact:true}).click();
    await page.getByLabel('İşlem nedeni').fill('Yanlış kayıt');

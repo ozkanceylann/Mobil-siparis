@@ -63,7 +63,7 @@ begin
   perform public.gazi_cari_post(gen_random_uuid(),seller,'remittance',75,day);
   perform public.gazi_cari_post(gen_random_uuid(),seller,'adjustment',-10,day,null,'Test düzeltme');
   perform public.gazi_cari_post(gen_random_uuid(),seller,'reversal',null,day,null,'Test iptal',cash::bigint);
-  assert (public.gazi_cari_statement(seller)->>'balance')::numeric = 465;
+  assert (public.gazi_cari_statement(seller)->>'balance')::numeric = 315;
   assert public.gazi_cari_statement(seller)->'entries'->0->>'reverses_id' = cash;
   begin
     perform public.gazi_cari_post(gen_random_uuid(),seller,'reversal',null,day,null,'Tekrar',cash::bigint);
