@@ -362,3 +362,8 @@ dialog{background:#142219;color:var(--ink);border:1px solid #d4a85750;border-rad
   border-color:#a9d4ad;
 }
 .order.order-web-source .order-footer {border-top-color:#a9d4ad}
+
+.cari-fields { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.cari-account { display: flex; justify-content: space-between; gap: .75rem; margin-bottom: .5rem; text-align: start; }
+#cari-history .seller-row { overflow-wrap: anywhere; }
+#cari-more[hidden] { display: none; }

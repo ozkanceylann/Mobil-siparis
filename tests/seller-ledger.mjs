@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {extname} from 'node:path';
+import {chromium} from 'playwright';
+
+const mime = {'.html':'text/html','.js':'text/javascript','.css':'text/css'};
+const server = createServer(async (req,res) => {
+ try {
+  const url = new URL(req.url,'http://localhost');
+  const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+  if (!/^(?:assets\/)?[a-z0-9._-]+$/i.test(file) || file === '.' || file === '..') throw new Error('Invalid path');
+  const body = await readFile(new URL('../'+file,import.meta.url));
+  res.setHeader('Content-Type',mime[extname(file)] || 'application/octet-stream');
+  res.end(body);
+ } catch {
+  res.writeHead(404).end();
+ }
+});
+await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+let browser;
+try {
+ browser = await chromium.launch({executablePath:process.env.BROWSER_PATH || undefined,headless:true,args:['--no-sandbox']});
+ for (const admin of [false,true]) {
+  const context = await browser.newContext({viewport:{width:320,height:740},serviceWorkers:'block'});
+  const page = await context.newPage();
+  const errors = [];
+  const requests = [];
+  const seller = '00000000-0000-4000-8000-000000000001';
+  const user = {id:admin?'9775e1fa-43ea-42d7-8d86-848df4e42fff':seller, email:'test@example.com',
+   app_metadata:admin?{firma:'gazi'}:{role:'seller',firma:'seller',seller_phone:'05079970697'},
+   user_metadata:{},aud:'authenticated'};
+  const token = ['{"alg":"HS256"}',JSON.stringify({sub:user.id,role:'authenticated',exp:Math.floor(Date.now()/1000)+3600})]
+   .map(value => Buffer.from(value).toString('base64url')).join('.')+'.test';
+  const orders = {orders:[],total:0,counts:{}};
+  const label = '<Satışçı>';
+  const entries = [];
+  let dropResponse = true;
+  let balance = 0;
+  page.on('pageerror',error => errors.push(error.message));
+  await page.route('https://jarsxtpqzqzhlshpmgot.supabase.co/**',async route => {
+   const path = new URL(route.request().url()).pathname;
+   const body = route.request().postDataJSON();
+   let data = [];
+   if (path.endsWith('/token')) data = {access_token:token,refresh_token:'test',expires_in:3600,token_type:'bearer',user};
+   if (path.endsWith('/user')) data = user;
+   if (path.endsWith('_orders')) data = orders;
+   if (path.endsWith('/gazi_cari_statement')) {
+    data = admin && !body.p_account ? {admin,accounts:[{id:seller,label,balance:String(balance)}]} :
+     {admin,account_id:seller,balance:String(balance),entries,next:null};
+   }
+   if (path.endsWith('/gazi_cari_post')) {
+    requests.push(body);
+    if (!admin && dropResponse) {
+     dropResponse = false;
+     return route.abort();
+    }
+    const delta = {cash:-body.p_amount,remittance:body.p_amount,reversal:-Number(entries[0]?.delta)}[body.p_kind];
+    balance += delta;
+    if (body.p_reverses) entries[0].reversed = true;
+    data = String(entries.length+1);
+    entries.unshift({id:data,kind:body.p_kind,delta:String(delta),date:body.p_date,
+     customer:body.p_customer,note:body.p_note,reverses_id:body.p_reverses});
+   }
+   await route.fulfill({json:data});
+  });
+  await page.goto('http://127.0.0.1:'+server.address().port);
+  if (admin) await page.locator('[data-action="login-mode"]').click();
+  await page.locator('#username').fill(admin?'test@example.com':'05079970697');
+  await page.locator('#password').fill('Test123!');
+  await page.locator('#login-form .primary').click();
+  await page.locator('[data-tab="account"]').click();
+  await page.getByRole('button',{name:'Cari hesap',exact:true}).click();
+  if (admin) {
+   await page.getByRole('button',{name:/<Satışçı>/}).click();
+   await page.getByRole('heading',{name:label,exact:true}).waitFor();
+   await page.getByLabel('Hareket türü').selectOption('payout');
+   await page.getByText('İşletmenin satışçıya yaptığı ödeme bakiyeyi azaltır.').waitFor();
+   await page.getByLabel('Hareket türü').selectOption('remittance');
+  } else {
+   assert.equal(await page.getByLabel('Hareket türü').count(),0);
+   await page.getByLabel('Müşteri adı soyadı').fill('<Test Müşteri>');
+   await page.getByLabel('Tutar (TL)').fill('0');
+   await page.getByRole('button',{name:'Kaydet',exact:true}).click();
+   await page.getByText(/Geçerli bir tutar girin/).waitFor();
+   assert.equal(requests.length,0);
+  }
+  await page.getByLabel('Tutar (TL)').fill('100,25');
+  await page.getByRole('button',{name:'Kaydet',exact:true}).click();
+  if (admin) {
+   await page.getByText('İşletmenin satışçıya borcu').waitFor();
+   assert.equal(requests[0].p_account,seller);
+   await page.getByRole('button',{name:'Hareketi iptal et',exact:true}).click();
+   await page.getByLabel('İşlem nedeni').fill('Yanlış kayıt');
+   await page.getByRole('button',{name:'İptali kaydet'}).click();
+   await page.getByText('Açık borç yok').waitFor();
+   assert.equal(requests[1].p_reverses,'1');
+   assert.equal(requests[1].p_amount,null);
+  } else {
+   await page.getByText(/Bağlantıyı kontrol edip tekrar deneyin/).waitFor();
+   await page.getByRole('button',{name:'Kaydet',exact:true}).click();
+   await page.getByText('Satışçının işletmeye borcu').waitFor();
+   await page.getByText('<Test Müşteri>',{exact:true}).waitFor();
+   assert.equal(requests[0].p_request,requests[1].p_request);
+   assert.equal(requests[1].p_account,null);
+  }
+  assert.equal(requests[0].p_amount,100.25);
+  assert.equal(await page.locator('#sheet').evaluate(el => el.scrollWidth <= el.clientWidth),true);
+  assert.deepEqual(errors,[]);
+  await context.close();
+ }
+ console.log('PASS: seller and admin at 320px, amount validation, ledger display, remittance and reversal, retry request ID.');
+} finally {
+ await browser?.close();
+ server.close();
+}

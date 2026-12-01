@@ -411,8 +411,186 @@ async function checkOrdersOnReturn(){
  finally{returnListChecking=false;}
 }
 
-function accountMarkup(){if(S.admin)return adminAccountMarkup();return `<section class="hero"><div class="eyebrow">KİŞİSEL ALANIN</div><h1>Hesabım.</h1><p>Güvenli erişimin, telefonunda.</p></section><div class="account-card"><div class="row"><div class="avatar">${icon('user')}</div><div><h3>${esc(pretty(S.user.app_metadata.seller_phone))}</h3><div class="sub">Satıcı hesabı</div></div></div><div class="info-row">${icon('shield')} Yalnızca kendi siparişlerini görürsün.</div><div class="info-row">${icon('edit')} Bekleyen siparişlerini düzenleyebilirsin.</div><div class="info-row">${icon('lock')} Hazırlanan ve kargodaki siparişler yalnızca görüntülenir.</div></div><button class="secondary" data-action="password-change">${icon('lock')} Şifremi değiştir</button>${installCard()}<button class="text-btn" data-action="logout">Güvenli çıkış yap</button>`;}
-function adminAccountMarkup(){return `<section class="hero"><div class="eyebrow">YÖNETİCİ HESABI</div><h1>Hesabım.</h1><p>Tüm siparişler senin kontrolünde.</p></section><div class="account-card"><h3>${esc(pretty(S.user.app_metadata.admin_phone||CFG.adminPhone))}</h3><div class="sub">Yönetici · ${esc(S.user.email)}</div><div class="info-row">${icon('shield')} Tüm satıcıların siparişlerini görebilirsin.</div><div class="info-row">${icon('edit')} Yalnızca hazırlanmamış (bekleyen) siparişleri düzenleyebilirsin.</div></div><button class="secondary" data-action="manage-sellers">${icon('user')} Satıcı hesaplarını yönet</button><button class="secondary" data-action="password-change">${icon('lock')} Şifremi değiştir</button>${installCard()}<button class="text-btn" data-action="logout">Güvenli çıkış yap</button>`;}
+const cariAdminId = '9775e1fa-43ea-42d7-8d86-848df4e42fff';
+const cariKinds = {
+ opening:['Açılış bakiyesi','Alacak için pozitif, borç için negatif tutar girin.'],
+ cash:['Nakit tahsilat','Nakit tahsilat bakiyeyi azaltır.'],
+ remittance:['Havale alındı','Satışçıdan gelen havale bakiyeyi artırır.'],
+ payout:['Satışçıya ödeme','İşletmenin satışçıya yaptığı ödeme bakiyeyi azaltır.'],
+ adjustment:['Düzeltme','Bakiyeyi artırmak için pozitif, azaltmak için negatif tutar girin.'],
+ reversal:['İptal','Asıl kaydın ters hareketi eklenir.']
+};
+function cariButton() {
+ return S.user && (!S.admin || S.user.id === cariAdminId)
+  ? '<button class="secondary" data-action="cari-open">Cari hesap</button>' : '';
+}
+function cariToday() {
+ const date = new Intl.DateTimeFormat('en-GB',{
+  timeZone:'Europe/Istanbul',year:'numeric',month:'2-digit',day:'2-digit'
+ }).format(new Date());
+ return date.split('/').reverse().join('-');
+}
+function cariError(error) {
+ return ['22023','42501'].includes(error?.code) ? error.message :
+  'İşlem tamamlanamadı. Bağlantıyı kontrol edip tekrar deneyin.';
+}
+async function openCari(account = null, label = '') {
+ if (!cariButton()) return;
+ const user = S.user;
+ sheet.innerHTML = sheetHeader(esc(label || 'Cari hesap')) +
+  '<div class="sheet-content" id="cari-content"><p role="status">Yükleniyor…</p></div>';
+ const content = sheet.querySelector('#cari-content');
+ if (!sheet.open) sheet.showModal();
+ const active = () => content.isConnected && sheet.open && S.user === user;
+ const {data,error} = await db.rpc('gazi_cari_statement',{p_account:account});
+ if (!active()) return;
+ if (error) {
+  content.innerHTML = '<p class="form-error" role="alert"></p><button type="button" class="secondary">Tekrar dene</button>';
+  content.querySelector('p').textContent = cariError(error);
+  content.querySelector('button').onclick = () => openCari(account,label);
+  return;
+ }
+ if (data.accounts) {
+  content.innerHTML = data.accounts.map(item => `<button class="secondary cari-account" type="button"
+   data-cari-account="${esc(item.id)}"><span>${esc(item.label)}</span><strong>${money(item.balance)}</strong></button>`).join('') ||
+   '<p>Satışçı hesabı bulunamadı.</p>';
+  content.querySelectorAll('[data-cari-account]').forEach(button => {
+   button.onclick = () => openCari(button.dataset.cariAccount,button.firstElementChild.textContent);
+  });
+  return;
+ }
+ const balance = Number(data.balance);
+ const direction = balance > 0 ? 'İşletmenin satışçıya borcu' :
+  balance < 0 ? 'Satışçının işletmeye borcu' : 'Açık borç yok';
+ content.innerHTML = `${data.admin ? '<button class="text-btn" id="cari-back" type="button">← Satışçı hesapları</button>' : ''}
+  <div class="detail-block"><h3>${money(data.balance)}</h3><p>${direction}</p></div>
+  <div class="detail-block" id="cari-entry"></div>
+  <h3>Hareketler</h3><div id="cari-history"></div>
+  <button class="secondary" id="cari-more" type="button" hidden>Daha fazla hareket</button>
+  <p class="form-error" id="cari-history-error" role="alert"></p>`;
+ if (data.admin) content.querySelector('#cari-back').onclick = () => openCari();
+ const entry = content.querySelector('#cari-entry');
+ const history = content.querySelector('#cari-history');
+ const more = content.querySelector('#cari-more');
+ const kinds = data.admin ? [...(data.has_opening ? [] : ['opening']),'remittance','payout','adjustment'] : ['cash'];
+ const refresh = () => openCari(account,label);
+ const restore = () => renderCariForm({entry,account,kinds,active,refresh});
+ restore();
+ const append = page => {
+  if (!page.entries.length && !history.children.length) history.innerHTML = '<p>Henüz hareket yok.</p>';
+  for (const row of page.entries) {
+   const item = document.createElement('div');
+   item.className = 'seller-row';
+   item.innerHTML = `<div class="row between"><strong>${esc(cariKinds[row.kind][0])}</strong>
+    <strong>${Number(row.delta)>0?'+':''}${money(row.delta)}</strong></div>
+    <p class="sub">${esc(row.date.split('-').reverse().join('.'))}${data.admin?' · #'+esc(row.id):''}${row.reversed?' · İptal edildi':''}
+    ${row.reverses_id?' · İptal edilen kayıt #'+esc(row.reverses_id):''}</p>
+    ${row.customer?`<p>${esc(row.customer)}</p>`:''}${row.note?`<p>${esc(row.note)}</p>`:''}`;
+   if (data.admin && row.kind !== 'reversal' && !row.reversed) {
+    const cancel = document.createElement('button');
+    cancel.className = 'text-btn';
+    cancel.type = 'button';
+    cancel.textContent = 'Hareketi iptal et';
+    cancel.onclick = () => {
+     if (entry.querySelector('fieldset:disabled')) return;
+     renderCariForm({entry,account,kinds:['reversal'],active,refresh,reversal:row,restore});
+     entry.querySelector('[name="note"]').focus();
+     entry.scrollIntoView({block:'nearest'});
+    };
+    item.appendChild(cancel);
+   }
+   history.appendChild(item);
+  }
+  more.hidden = !page.next;
+  more.onclick = async () => {
+   more.disabled = true;
+   const status = content.querySelector('#cari-history-error');
+   status.textContent = '';
+   const result = await db.rpc('gazi_cari_statement',{p_account:account,p_before:page.next});
+   if (!active()) return;
+   more.disabled = false;
+   if (result.error) status.textContent = cariError(result.error);
+   else append(result.data);
+  };
+ };
+ append(data);
+}
+function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
+ const cash = kinds[0] === 'cash';
+ const today = cariToday();
+ entry.innerHTML = `<h3>${reversal?'Hareketi iptal et':cash?'Nakit tahsilat kaydet':'Hareket ekle'}</h3>
+  ${reversal?`<p>${esc(cariKinds[reversal.kind][0])} · #${esc(reversal.id)} · ${money(reversal.delta)}</p>`:''}
+  <form><fieldset class="cari-fields">
+  ${kinds.length>1?`<label class="field">Hareket türü<select name="kind">${kinds.map(kind=>`<option value="${kind}">${cariKinds[kind][0]}</option>`).join('')}</select></label>`:''}
+  ${cash?'<label class="field">Müşteri adı soyadı<input name="customer" maxlength="160" required></label>':''}
+  ${reversal?'':'<label class="field">Tutar (TL)<input name="amount" inputmode="decimal" maxlength="16" required></label>'}
+  <label class="field">İşlem tarihi<input type="date" name="date" min="1900-01-01" max="${today}" value="${today}" required></label>
+  ${cash?'':'<label class="field"><span id="cari-note-label">Açıklama</span><textarea name="note" maxlength="500" rows="2"></textarea></label>'}
+  <p class="hint" id="cari-effect"></p><p class="form-error" role="alert"></p>
+  <button class="primary" type="submit">${reversal?'İptali kaydet':'Kaydet'}</button>
+  ${reversal?'<button class="text-btn" type="button">Vazgeç</button>':''}</fieldset></form>`;
+ const form = entry.querySelector('form');
+ const select = form.elements.namedItem('kind');
+ const note = form.elements.namedItem('note');
+ const kind = () => select?.value || kinds[0];
+ const describe = () => {
+  entry.querySelector('#cari-effect').textContent = cariKinds[kind()][1];
+  if (note) {
+   note.required = ['adjustment','reversal'].includes(kind());
+   entry.querySelector('#cari-note-label').textContent = note.required ? 'İşlem nedeni' : 'Açıklama (isteğe bağlı)';
+  }
+ };
+ if (select) select.onchange = describe;
+ if (restore) form.querySelector('[type="button"]').onclick = restore;
+ describe();
+ form.onsubmit = async event => {
+  event.preventDefault();
+  const fields = form.querySelector('fieldset');
+  if (fields.disabled) return;
+  const errorBox = form.querySelector('[role="alert"]');
+  const values = new FormData(form);
+  const amount = String(values.get('amount') || '').trim().replace(',','.');
+  const positiveOnly = ['cash','remittance','payout'].includes(kind());
+  errorBox.textContent = '';
+  if (!reversal && (!/^-?[0-9]{1,12}(\.[0-9]{1,2})?$/.test(amount) ||
+      Number(amount) === 0 || (positiveOnly && Number(amount) < 0))) {
+   errorBox.textContent = 'Geçerli bir tutar girin. Kuruş için virgül kullanabilirsiniz.';
+   return;
+  }
+  const payload = {p_account:account,p_kind:kind(),p_amount:reversal?null:Number(amount),
+   p_date:values.get('date'),p_customer:values.get('customer')?.trim() || null,
+   p_note:values.get('note')?.trim() || null,p_reverses:reversal?.id || null};
+  const userId = S.user.id;
+  fields.disabled = true;
+  try {
+   const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(payload)));
+   if (!active() || !form.isConnected) return;
+   const key = 'gazi-cari:' + userId + ':' + Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+   let requestId = sessionStorage.getItem(key);
+   if (!requestId) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+    requestId = [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+    sessionStorage.setItem(key,requestId);
+   }
+   const {error} = await db.rpc('gazi_cari_post',{p_request:requestId,...payload});
+   if (error) throw error;
+   sessionStorage.removeItem(key);
+   if (active() && form.isConnected) {
+    toast('Cari hareket kaydedildi.');
+    await refresh();
+   }
+  } catch (error) {
+   errorBox.textContent = cariError(error);
+  } finally {
+   fields.disabled = false;
+  }
+ };
+}
+function accountMarkup(){if(S.admin)return adminAccountMarkup();return `<section class="hero"><div class="eyebrow">KİŞİSEL ALANIN</div><h1>Hesabım.</h1><p>Güvenli erişimin, telefonunda.</p></section><div class="account-card"><div class="row"><div class="avatar">${icon('user')}</div><div><h3>${esc(pretty(S.user.app_metadata.seller_phone))}</h3><div class="sub">Satıcı hesabı</div></div></div><div class="info-row">${icon('shield')} Yalnızca kendi siparişlerini görürsün.</div><div class="info-row">${icon('edit')} Bekleyen siparişlerini düzenleyebilirsin.</div><div class="info-row">${icon('lock')} Hazırlanan ve kargodaki siparişler yalnızca görüntülenir.</div></div>${cariButton()}<button class="secondary" data-action="password-change">${icon('lock')} Şifremi değiştir</button>${installCard()}<button class="text-btn" data-action="logout">Güvenli çıkış yap</button>`;}
+function adminAccountMarkup(){return `<section class="hero"><div class="eyebrow">YÖNETİCİ HESABI</div><h1>Hesabım.</h1><p>Tüm siparişler senin kontrolünde.</p></section><div class="account-card"><h3>${esc(pretty(S.user.app_metadata.admin_phone||CFG.adminPhone))}</h3><div class="sub">Yönetici · ${esc(S.user.email)}</div><div class="info-row">${icon('shield')} Tüm satıcıların siparişlerini görebilirsin.</div><div class="info-row">${icon('edit')} Yalnızca hazırlanmamış (bekleyen) siparişleri düzenleyebilirsin.</div></div><button class="secondary" data-action="manage-sellers">${icon('user')} Satıcı hesaplarını yönet</button>${cariButton()}<button class="secondary" data-action="password-change">${icon('lock')} Şifremi değiştir</button>${installCard()}<button class="text-btn" data-action="logout">Güvenli çıkış yap</button>`;}
 async function authenticate(form){const button=form.querySelector('[type=submit]'),errorBox=document.getElementById('login-error');button.disabled=true;errorBox.textContent='';const username=form.username.value.trim(), p=phone(username);if(!S.admin&&!p){errorBox.textContent='Geçerli bir cep telefonu numarası gir.';button.disabled=false;return;}const {data,error}=await db.auth.signInWithPassword({email:S.admin?username:p===CFG.adminPhone?CFG.adminEmail:p+'@'+CFG.sellerEmailDomain,password:form.password.value});form.password.value='';if(error){errorBox.textContent='Telefon/e-posta veya şifre hatalı. Hesabının açıldığından emin ol.';button.disabled=false;return;}await enter(data.user);}
 async function enter(user){const m=user.app_metadata||{};if(m.role!=='seller'&&!(m.firma==='gazi'&&m.role!=='seller')){await db.auth.signOut();renderLogin();toast('Bu hesabın panele erişim izni yok.');return;}if(m.role==='seller'&&!phone(m.seller_phone)){await db.auth.signOut();renderLogin();toast('Hesap sahipliği doğrulanamadı.');return;}orderTakerNames.clear();S.counts={};S.missingIds=[];S.missingActive=false;S.user=user;S.admin=m.role!=='seller';S.tab='orders';S.filter='pending';S.manageAccounts=false;renderShell();await Promise.all([loadOrderTakerNames(user),loadOrders()]);}
 let detailRequest=0;
@@ -493,7 +671,7 @@ function changePassword(){sheet.innerHTML=sheetHeader('Şifremi değiştir')+`<d
 async function savePassword(form){const b=form.querySelector('button'),e=document.getElementById('password-error');e.textContent='';if(form.new_password.value!==form.confirm_password.value){e.textContent='Şifreler eşleşmiyor.';return;}b.disabled=true;const {error}=await db.auth.updateUser({password:form.new_password.value});b.disabled=false;if(error){e.textContent='Şifre değiştirilemedi. Yeniden giriş yapıp tekrar dene.';return;}form.reset();sheet.close();toast('Şifren güncellendi.');}
 async function install(){if(deferredInstall){await deferredInstall.prompt();const result=await deferredInstall.userChoice;if(result.outcome==='accepted')toast('Uygulama ana ekranına ekleniyor.');deferredInstall=null;return;}const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;sheet.innerHTML=sheetHeader('Ana ekranına ekle')+`<div class="sheet-content"><div class="detail-block"><h3>${ios?'iPhone / iPad':'Telefonunda uygulama gibi kullan'}</h3><p>${ios?'Safari’de bu sayfayı aç. Paylaş simgesine dokun, “Ana Ekrana Ekle”yi seç ve “Ekle”ye bas.':'Chrome’da sağ üstteki menüyü aç. “Uygulamayı yükle” veya “Ana ekrana ekle” seçeneğine dokun.'}</p><p class="hint">Ana ekrandaki Sipariş Takip simgesinden paneline hızlıca girebilirsin.</p></div></div>`;if(!sheet.open)sheet.showModal();}
 async function logout(){orderTakerNames.clear();++S.reportRequest;S.report=null;S.reportError='';++S.request;++detailRequest;clearTimeout(searchTimer);S.missingIds=[];S.missingActive=false;S.user=null;S.manageAccounts=false;S.orders=[];S.counts={};S.candidates=[];S.detail=null;S.search='';S.tabSearch='';S.filter='all';if(sheet.open)sheet.close();sheet.innerHTML='';const {error}=await db.auth.signOut({scope:'local'});renderLogin();if(error){await db.auth.signOut({scope:'local'});toast('Oturum kapatıldı.');}}
-document.addEventListener('click',async event=>{if(event.target.closest('a.customer-phone,a.whatsapp-contact,a.branch-phone,a.return-label-open'))return;const el=event.target.closest('button,[data-order]');if(!el)return;if(el.dataset.order){S.missingActive=S.filter==='missing_pending';return showOrder(el.dataset.order);}if(el.dataset.tab){if(el.dataset.tab==='reports'&&!S.admin)return;clearTimeout(searchTimer);++S.request;++S.reportRequest;S.tab=el.dataset.tab;S.search='';S.tabSearch='';S.orders=[];S.total=0;S.filter=cargoNav.find(item=>item[0]===S.tab)?.[3]||'all';renderShell();window.scrollTo(0,0);return S.tab==='reports'?loadReport():loadOrders();}if(el.dataset.filter){clearTimeout(searchTimer);++S.request;S.search='';S.tabSearch='';S.filter=el.dataset.filter;S.orders=[];renderShell();const scrollToMissing=el.dataset.filter==='missing_pending',request=S.request+1;await loadOrders();if(scrollToMissing&&S.user&&S.request===request&&S.filter==='missing_pending'&&!sheet.open)scrollToOrderCards();return;}if(el.dataset.seller)return sellerAccount(el.dataset.seller,el.dataset.mode);switch(el.dataset.action){case'missing-next':return openNextMissing();case'support-note':return openSupportNote(el.dataset.noteOrder);case'customer-note':return showCustomerNote(el.dataset.noteOrder);case'login-mode':return renderLogin(!S.admin);case'toggle-password':{const input=el.parentElement.querySelector('input');input.type=input.type==='password'?'text':'password';el.setAttribute('aria-label',input.type==='password'?'Şifreyi göster':'Şifreyi gizle');break;}case'report-metric':S.reportMetric=el.dataset.metric;return renderShell();case'refresh':return S.manageAccounts?loadCandidates():S.tab==='reports'?loadReport():loadOrders();case'manage-sellers':if(!S.admin)return;S.manageAccounts=true;renderAdmin();return loadCandidates();case'orders-home':S.manageAccounts=false;S.tab='orders';S.filter='pending';renderShell();return loadOrders();case'more':el.disabled=true;return loadOrders(true);case'close-sheet':sheet.close();break;case'cancel-order':return cancelPendingOrder();case'cancel-order-back':return renderDetail();case'edit-order':return editOrder();case'install':return install();case'logout':return logout();case'password-change':return changePassword();case'generate-password':{const values=crypto.getRandomValues(new Uint32Array(18));const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@';const input=document.getElementById('new_password');input.value=Array.from(values,n=>alphabet[n%alphabet.length]).join('');input.type='text';break;}}});
+document.addEventListener('click',async event=>{if(event.target.closest('a.customer-phone,a.whatsapp-contact,a.branch-phone,a.return-label-open'))return;const el=event.target.closest('button,[data-order]');if(!el)return;if(el.dataset.order){S.missingActive=S.filter==='missing_pending';return showOrder(el.dataset.order);}if(el.dataset.tab){if(el.dataset.tab==='reports'&&!S.admin)return;clearTimeout(searchTimer);++S.request;++S.reportRequest;S.tab=el.dataset.tab;S.search='';S.tabSearch='';S.orders=[];S.total=0;S.filter=cargoNav.find(item=>item[0]===S.tab)?.[3]||'all';renderShell();window.scrollTo(0,0);return S.tab==='reports'?loadReport():loadOrders();}if(el.dataset.filter){clearTimeout(searchTimer);++S.request;S.search='';S.tabSearch='';S.filter=el.dataset.filter;S.orders=[];renderShell();const scrollToMissing=el.dataset.filter==='missing_pending',request=S.request+1;await loadOrders();if(scrollToMissing&&S.user&&S.request===request&&S.filter==='missing_pending'&&!sheet.open)scrollToOrderCards();return;}if(el.dataset.seller)return sellerAccount(el.dataset.seller,el.dataset.mode);switch(el.dataset.action){case'missing-next':return openNextMissing();case'support-note':return openSupportNote(el.dataset.noteOrder);case'customer-note':return showCustomerNote(el.dataset.noteOrder);case'login-mode':return renderLogin(!S.admin);case'toggle-password':{const input=el.parentElement.querySelector('input');input.type=input.type==='password'?'text':'password';el.setAttribute('aria-label',input.type==='password'?'Şifreyi göster':'Şifreyi gizle');break;}case'report-metric':S.reportMetric=el.dataset.metric;return renderShell();case'refresh':return S.manageAccounts?loadCandidates():S.tab==='reports'?loadReport():loadOrders();case'manage-sellers':if(!S.admin)return;S.manageAccounts=true;renderAdmin();return loadCandidates();case'orders-home':S.manageAccounts=false;S.tab='orders';S.filter='pending';renderShell();return loadOrders();case'more':el.disabled=true;return loadOrders(true);case'close-sheet':sheet.close();break;case'cancel-order':return cancelPendingOrder();case'cancel-order-back':return renderDetail();case'edit-order':return editOrder();case'install':return install();case'logout':return logout();case'cari-open':return openCari();case'password-change':return changePassword();case'generate-password':{const values=crypto.getRandomValues(new Uint32Array(18));const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@';const input=document.getElementById('new_password');input.value=Array.from(values,n=>alphabet[n%alphabet.length]).join('');input.type='text';break;}}});
 document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='report-form'){S.reportStart=e.target.start.value;S.reportEnd=e.target.end.value;loadReport();}if(e.target.id==='login-form')authenticate(e.target);if(e.target.id==='support-note-form')saveSupportNote(e.target);if(e.target.id==='edit-form')saveEdit(e.target);if(e.target.id==='cancel-order-form')saveCancelPending(e.target);if(e.target.id==='seller-form')saveSeller(e.target);if(e.target.id==='password-form')savePassword(e.target);});
 document.addEventListener('input',e=>{if(!['search','tab-search'].includes(e.target.id))return;const global=e.target.id==='search';S[global?'search':'tabSearch']=e.target.value;S[global?'tabSearch':'search']='';document.getElementById(global?'tab-search':'search').value='';++S.request;clearTimeout(searchTimer);document.getElementById('search-scope').textContent=searchScope();document.getElementById('pagination').innerHTML='';searchTimer=setTimeout(()=>loadOrders(),350);});
 document.addEventListener('change',e=>{if(e.target.id==='city')loadDistricts(e.target.value);});
