@@ -89,7 +89,9 @@ try {
    await page.getByLabel('Hareket türü').selectOption('remittance');
   } else {
    assert.equal(await page.getByLabel('Hareket türü').count(),0);
-   await page.getByLabel('Müşteri adı soyadı').fill('<Test Müşteri>');
+   assert.equal(await page.getByLabel('Müşteri adı soyadı').count(),0);
+   await page.getByRole('heading',{name:'Aldığınız havaleyi kaydedin'}).waitFor();
+   await page.getByLabel('Açıklama (isteğe bağlı)').fill('<Test Havale>');
    await page.getByLabel('Tutar (TL)').fill('0');
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
    await page.getByText(/Geçerli bir tutar girin/).waitFor();
@@ -137,9 +139,10 @@ try {
    await page.getByText(/Bağlantıyı kontrol edip tekrar deneyin/).waitFor();
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
    await page.getByText('Satışçının işletmeye borcu').waitFor();
-   await page.getByText('<Test Müşteri>',{exact:true}).waitFor();
+   await page.getByText('<Test Havale>',{exact:true}).waitFor();
    assert.equal(requests[0].p_request,requests[1].p_request);
    assert.equal(requests[1].p_account,null);
+   assert.equal(requests[1].p_kind,'remittance');
   }
   assert.equal(requests[0].p_amount,100.25);
   assert.equal(await page.locator('#sheet').evaluate(el => el.scrollWidth <= el.clientWidth),true);

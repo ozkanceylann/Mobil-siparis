@@ -475,7 +475,7 @@ async function openCari(account = null, label = '') {
  const entry = content.querySelector('#cari-entry');
  const history = content.querySelector('#cari-history');
  const more = content.querySelector('#cari-more');
- const kinds = data.admin ? [...(data.has_opening ? [] : ['opening']),'period_commission','return_commission','depot_commission','remittance','payout','adjustment'] : ['cash'];
+ const kinds = data.admin ? [...(data.has_opening ? [] : ['opening']),'period_commission','return_commission','depot_commission','remittance','payout','adjustment'] : ['remittance'];
  const refresh = () => openCari(account,label);
  const restore = () => renderCariForm({entry,account,kinds,active,refresh});
  restore();
@@ -519,17 +519,16 @@ async function openCari(account = null, label = '') {
  append(data);
 }
 function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
- const cash = kinds[0] === 'cash';
+ const seller = kinds.length === 1 && kinds[0] === 'remittance';
  const today = cariToday();
  const dateField = (name,label,value='',required=true) => `<label class="field">${label}<input type="date"
   name="${name}" min="1900-01-01" max="${today}" value="${value}" ${required?'required':''}></label>`;
  const hasCommission = kinds.includes('period_commission');
- entry.innerHTML = `<h3>${reversal?'Hareketi iptal et':cash?'Nakit tahsilat kaydet':'Hareket ekle'}</h3>
+ entry.innerHTML = `<h3>${reversal?'Hareketi iptal et':seller?'Aldığınız havaleyi kaydedin':'Hareket ekle'}</h3>
   ${reversal?`<p>${esc(cariKinds[reversal.kind][0])} · #${esc(reversal.id)} · ${money(reversal.delta)}</p>`:''}
   <form><fieldset class="cari-fields">
   ${kinds.length>1?`<label class="field">Hareket türü<select name="kind">${kinds.map(kind=>`<option value="${kind}">${cariKinds[kind][0]}</option>`).join('')}</select></label>`:''}
-  ${cash?'<label class="field">Müşteri adı soyadı<input name="customer" maxlength="160" required></label>':''}
-  ${hasCommission?`<fieldset class="cari-fields" id="cari-period" hidden disabled>
+    ${hasCommission?`<fieldset class="cari-fields" id="cari-period" hidden disabled>
    <fieldset class="cari-fields" id="cari-sales">
     ${dateField('start','Satış dönemi başlangıcı')}
     ${dateField('sale_end','Satış dönemi bitişi',today)}
@@ -543,7 +542,7 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
    </fieldset></fieldset>`:''}
   ${reversal?'':'<label class="field" id="cari-amount"><span>Tutar (TL)</span><input name="amount" inputmode="decimal" maxlength="16" required></label>'}
   <div id="cari-date">${dateField('date','<span>İşlem tarihi</span>',today)}</div>
-  ${cash?'':'<label class="field" id="cari-note"><span id="cari-note-label">Açıklama</span><textarea name="note" maxlength="500" rows="2"></textarea></label>'}
+  <label class="field" id="cari-note"><span id="cari-note-label">Açıklama</span><textarea name="note" maxlength="500" rows="2"></textarea></label>
   ${hasCommission?'<p id="cari-preview" class="hint" aria-live="polite"></p>':''}
   <p class="hint" id="cari-effect"></p><p class="form-error" role="alert"></p>
   <button class="primary" type="submit">${reversal?'İptali kaydet':'Kaydet'}</button>
@@ -598,7 +597,7 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
   const returnOnly = type === 'return_commission';
   const period = type === 'period_commission' || returnOnly;
   const depot = type === 'depot_commission';
-  const positiveOnly = ['cash','remittance','payout','depot_commission'].includes(type);
+  const positiveOnly = ['remittance','payout','depot_commission'].includes(type);
   errorBox.textContent = '';
   if (!period && !reversal && (!/^-?[0-9]{1,12}(\.[0-9]{1,2})?$/.test(amount) ||
       Number(amount) === 0 || (positiveOnly && Number(amount) < 0))) {
@@ -619,8 +618,7 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
    return_start:returnStart,return_end:returnEnd
   };
   else if (depot) payload.p_details = {revenue:amount};
-  else Object.assign(payload,{p_amount:reversal?null:Number(amount),
-   p_customer:values.get('customer')?.trim() || null,p_note:values.get('note')?.trim() || null,
+  else Object.assign(payload,{p_amount:reversal?null:Number(amount),p_note:values.get('note')?.trim() || null,
    p_reverses:reversal?.id || null});
   const userId = S.user.id;
   fields.disabled = true;

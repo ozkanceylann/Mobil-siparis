@@ -7,7 +7,7 @@ declare
   seller uuid := gen_random_uuid();
   other_seller uuid := gen_random_uuid();
   other_admin uuid;
-  cash text;
+  remittance text;
   request uuid := gen_random_uuid();
   day date := (now() at time zone 'Europe/Istanbul')::date;
   claims text;
@@ -27,13 +27,13 @@ begin
   perform public.gazi_cari_post(gen_random_uuid(),seller,'payout',100,day);
   assert (public.gazi_cari_statement(seller)->>'balance')::numeric = 400;
   perform set_config('request.jwt.claims',jsonb_build_object('sub',seller,'role','authenticated')::text,true);
-  cash := public.gazi_cari_post(request,null,'cash',450,day,'Test Müşteri');
-  assert public.gazi_cari_post(request,null,'cash',450,day,'Test Müşteri') = cash;
+  remittance := public.gazi_cari_post(request,null,'remittance',450,day);
+  assert public.gazi_cari_post(request,null,'remittance',450,day) = remittance;
   assert (public.gazi_cari_statement()->>'balance')::numeric = -50;
   assert jsonb_array_length(public.gazi_cari_statement()->'entries') = 3;
   assert (select count(*) from gazi_ledger.entries) = 3;
   begin
-    perform public.gazi_cari_post(request,null,'cash',451,day,'Test Müşteri');
+    perform public.gazi_cari_post(request,null,'remittance',451,day);
     raise exception 'Changed retry accepted';
   exception when invalid_parameter_value then null;
   end;
@@ -43,8 +43,13 @@ begin
   exception when insufficient_privilege then null;
   end;
   begin
-    perform public.gazi_cari_post(gen_random_uuid(),other_seller,'cash',1,day,'Test');
+    perform public.gazi_cari_post(gen_random_uuid(),other_seller,'remittance',1,day);
     raise exception 'Cross-account write accepted';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.gazi_cari_post(gen_random_uuid(),null,'cash',1,day,'Test');
+    raise exception 'Seller cash accepted';
   exception when insufficient_privilege then null;
   end;
   begin
@@ -62,11 +67,11 @@ begin
   perform set_config('request.jwt.claims',claims,true);
   perform public.gazi_cari_post(gen_random_uuid(),seller,'remittance',75,day);
   perform public.gazi_cari_post(gen_random_uuid(),seller,'adjustment',-10,day,null,'Test düzeltme');
-  perform public.gazi_cari_post(gen_random_uuid(),seller,'reversal',null,day,null,'Test iptal',cash::bigint);
+  perform public.gazi_cari_post(gen_random_uuid(),seller,'reversal',null,day,null,'Test iptal',remittance::bigint);
   assert (public.gazi_cari_statement(seller)->>'balance')::numeric = 315;
-  assert public.gazi_cari_statement(seller)->'entries'->0->>'reverses_id' = cash;
+  assert public.gazi_cari_statement(seller)->'entries'->0->>'reverses_id' = remittance;
   begin
-    perform public.gazi_cari_post(gen_random_uuid(),seller,'reversal',null,day,null,'Tekrar',cash::bigint);
+    perform public.gazi_cari_post(gen_random_uuid(),seller,'reversal',null,day,null,'Tekrar',remittance::bigint);
     raise exception 'Duplicate reversal accepted';
   exception when invalid_parameter_value then null;
   end;
