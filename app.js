@@ -90,7 +90,7 @@ function errText(error){const m=error?.message||'';return /Sipariş|Geçersiz|ko
 function installCard(){return isInstalled()?'':`<div class="install-card install-app-card"><img src="assets/siparis-takip-mobile-192.png" alt="" width="44" height="44"><div><strong>Sipariş Takip</strong><p>Telefonuna ekle, uygulama gibi aç.</p></div><button type="button" data-action="install">Ana Ekrana Ekle</button></div>`;}
 function isInstalled(){return matchMedia('(display-mode: standalone)').matches||navigator.standalone;}
 function renderLogin(admin=false){S.admin=admin;app.innerHTML=`<section class="login">${signature()}<div class="row"><div class="brand-icon mobile-app-mark"><img src="assets/siparis-takip-mobile-192.png" alt="" width="44" height="44"></div><div><div class="brand-title">Sipariş Takip</div><div class="sub">SATIŞTAN TESLİMATA</div></div></div><div class="login-art"><div class="box-art">${icon('box')}</div><div class="mini-tag">${icon('check')} Her adım kontrolünde</div></div><div class="eyebrow">${admin?'YÖNETİCİ GİRİŞİ':'SATICI PANELİ'}</div><h1>${admin?'Hesapları yönet.':'Siparişlerin,<br>hep yanında.'}</h1><p class="intro">${admin?'Mevcut Gazi yönetici hesabınla giriş yap.':'Kargolarını takip et, bekleyen siparişlerini kolayca düzenle.'}</p><form id="login-form"><div class="field"><label for="username">${admin?'E-posta adresi':'Telefon numaran'}</label><input id="username" name="username" type="${admin?'email':'tel'}" inputmode="${admin?'email':'tel'}" autocomplete="username" placeholder="${admin?'Yönetici e-postan':'05xx xxx xx xx'}" required ${admin?'':'maxlength="20"'}></div><div class="field"><label for="password">Şifren</label><div class="password-wrap"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Şifreni gir" required><button type="button" data-action="toggle-password" aria-label="Şifreyi göster">${icon('eye')}</button></div></div><p id="login-error" class="form-error" role="alert"></p><button class="primary" type="submit">Giriş yap ${icon('arrow')}</button></form><p class="hint">${admin?'Satıcı hesaplarını oluşturabilir ve şifrelerini yenileyebilirsin.':'Hesabın yöneticin tarafından açılır. Şifreni unuttuysan yöneticinle iletişime geç.'}</p>${installCard()}<div class="login-footer"><span>${icon('shield')} Güvenli, kişisel erişim</span><button class="text-btn" data-action="login-mode">${admin?'Satıcı girişi':'Yönetici girişi'}</button></div></section>`;}
-function header(){return `<header class="topbar topbar--compact">${signature()}<button class="new-order-button" type="button" data-action="new-order">${icon('edit')} Yeni sipariş</button><button class="icon-btn" data-action="refresh" aria-label="Siparişleri yenile">${icon('refresh')}</button></header>${navigator.onLine?'':'<div class="offline">Çevrimdışısın. Güncel kayıtlar için internete bağlan.</div>'}`;}
+function header(){return `<header class="topbar topbar--compact">${signature()}<div class="topbar-actions"><button class="secondary price-list-button" type="button" data-action="price-list">Fiyat listemiz</button><button class="new-order-button" type="button" data-action="new-order">${icon('edit')} Yeni sipariş</button></div><button class="icon-btn" data-action="refresh" aria-label="Siparişleri yenile">${icon('refresh')}</button></header>${navigator.onLine?'':'<div class="offline">Çevrimdışısın. Güncel kayıtlar için internete bağlan.</div>'}`;}
 const cargoNav=[['orders','list','Bekleyen','pending'],['ready','box','Hazırlandı','cargo_prepared'],['shipments','truck','Kargolandı','cargo_transit'],['distribution','pin','Dağıtımda','distribution'],['completed','check','Tamamlandı','delivered'],['returns','return','İade','return_label']];
 function nav(){const button=([t,i,l,f])=>{const active=f?S.tab!=='account'&&S.tab!=='reports'&&!S.search.trim()&&S.filter===f:S.tab===t;return `<button class="nav-item ${active?'active':''}" data-tab="${t}" ${active?'aria-current="page"':''}>${icon(i)}<span>${l}</span></button>`;};return `<nav class="bottom-nav" aria-label="Ana menü"><div class="cargo-nav">${[...cargoNav,...(S.admin?[['reports','chart','Raporlar']]:[]),['account','user','Hesabım']].map(button).join('')}</div></nav>`;}
 
@@ -411,6 +411,24 @@ async function checkOrdersOnReturn(){
  finally{returnListChecking=false;}
 }
 
+async function openPriceList() {
+ const user = S.user;
+ if (!user) return;
+ sheet.innerHTML = sheetHeader('Fiyat listemiz') + '<div class="sheet-content" id="price-list-content"><p role="status">Yükleniyor…</p></div>';
+ const content = sheet.querySelector('#price-list-content');
+ if (!sheet.open) sheet.showModal();
+ const {data,error} = await db.from('gazi_price_list').select('product,price_min,price_max,note')
+  .eq('published',true).order('id');
+ if (!content.isConnected || !sheet.open || S.user !== user) return;
+ if (error) {
+  content.innerHTML = '<p role="alert">Fiyat listesi yüklenemedi.</p><button type="button" class="secondary" data-action="price-list">Tekrar dene</button>';
+  return;
+ }
+ content.innerHTML = data.length ? '<ul class="price-list-items">' + data.map(row =>
+  `<li><span><strong>${esc(row.product)}</strong>${row.note ? `<small>${esc(row.note)}</small>` : ''}</span>
+  <span>${money(row.price_min)}${row.price_max != null && Number(row.price_max) !== Number(row.price_min) ? ' – ' + money(row.price_max) : ''}</span></li>`).join('') + '</ul>'
+  : '<p>Yayımlanmış fiyat bulunamadı.</p>';
+}
 const cariAdminId = '9775e1fa-43ea-42d7-8d86-848df4e42fff';
 const cariKinds = {
  opening:['Açılış bakiyesi','Alacak için pozitif, borç için negatif tutar girin.'],
@@ -466,7 +484,8 @@ async function openCari(account = null, label = '') {
  const direction = balance > 0 ? 'İşletmenin satışçıya borcu' :
   balance < 0 ? 'Satışçının işletmeye borcu' : 'Açık borç yok';
  content.innerHTML = `${data.admin ? '<button class="text-btn" id="cari-back" type="button">← Satışçı hesapları</button>' : ''}
-  <div class="detail-block"><h3>${money(data.balance)}</h3><p>${direction}</p></div>
+  <div class="detail-block"><h3>${money(data.balance)}</h3><p>${direction}</p>
+   ${data.credit_total == null ? '' : `<p>Toplam alacak: ${money(data.credit_total)} · Toplam borç: ${money(data.debit_total)}</p>`}</div>
   <div class="detail-block" id="cari-entry"></div>
   <h3>Hareketler</h3><div id="cari-history"></div>
   <button class="secondary" id="cari-more" type="button" hidden>Daha fazla hareket</button>
@@ -475,7 +494,7 @@ async function openCari(account = null, label = '') {
  const entry = content.querySelector('#cari-entry');
  const history = content.querySelector('#cari-history');
  const more = content.querySelector('#cari-more');
- const kinds = data.admin ? [...(data.has_opening ? [] : ['opening']),'period_commission','return_commission','depot_commission','remittance','payout','adjustment'] : ['remittance'];
+ const kinds = data.admin ? [...(data.has_opening ? [] : ['opening']),'period_commission','return_commission','depot_commission','cash','remittance','payout','adjustment'] : ['remittance'];
  const refresh = () => openCari(account,label);
  const restore = () => renderCariForm({entry,account,kinds,active,refresh});
  restore();
@@ -542,6 +561,7 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
    </fieldset></fieldset>`:''}
   ${reversal?'':'<label class="field" id="cari-amount"><span>Tutar (TL)</span><input name="amount" inputmode="decimal" maxlength="16" required></label>'}
   <div id="cari-date">${dateField('date','<span>İşlem tarihi</span>',today)}</div>
+  ${kinds.includes('cash') ? '<label class="field" id="cari-customer" hidden>Müşteri adı soyadı<input name="customer" maxlength="160" disabled></label>' : ''}
   <label class="field" id="cari-note"><span id="cari-note-label">Açıklama</span><textarea name="note" maxlength="500" rows="2"></textarea></label>
   ${hasCommission?'<p id="cari-preview" class="hint" aria-live="polite"></p>':''}
   <p class="hint" id="cari-effect"></p><p class="form-error" role="alert"></p>
@@ -557,6 +577,12 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
   const period = type === 'period_commission' || returnOnly;
   const depot = type === 'depot_commission';
   entry.querySelector('#cari-effect').textContent = cariKinds[type][1];
+  const customer = form.elements.namedItem('customer');
+  if (customer) {
+   const cash = type === 'cash';
+   customer.closest('label').hidden = customer.disabled = !cash;
+   customer.required = cash;
+  }
   if (note) {
    note.required = ['adjustment','reversal'].includes(type);
    entry.querySelector('#cari-note-label').textContent = note.required ? 'İşlem nedeni' : 'Açıklama (isteğe bağlı)';
@@ -597,7 +623,7 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
   const returnOnly = type === 'return_commission';
   const period = type === 'period_commission' || returnOnly;
   const depot = type === 'depot_commission';
-  const positiveOnly = ['remittance','payout','depot_commission'].includes(type);
+  const positiveOnly = ['cash','remittance','payout','depot_commission'].includes(type);
   errorBox.textContent = '';
   if (!period && !reversal && (!/^-?[0-9]{1,12}(\.[0-9]{1,2})?$/.test(amount) ||
       Number(amount) === 0 || (positiveOnly && Number(amount) < 0))) {
@@ -619,7 +645,7 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
   };
   else if (depot) payload.p_details = {revenue:amount};
   else Object.assign(payload,{p_amount:reversal?null:Number(amount),p_note:values.get('note')?.trim() || null,
-   p_reverses:reversal?.id || null});
+   p_customer:values.get('customer')?.trim() || null,p_reverses:reversal?.id || null});
   const userId = S.user.id;
   fields.disabled = true;
   try {
@@ -731,7 +757,7 @@ function changePassword(){sheet.innerHTML=sheetHeader('Şifremi değiştir')+`<d
 async function savePassword(form){const b=form.querySelector('button'),e=document.getElementById('password-error');e.textContent='';if(form.new_password.value!==form.confirm_password.value){e.textContent='Şifreler eşleşmiyor.';return;}b.disabled=true;const {error}=await db.auth.updateUser({password:form.new_password.value});b.disabled=false;if(error){e.textContent='Şifre değiştirilemedi. Yeniden giriş yapıp tekrar dene.';return;}form.reset();sheet.close();toast('Şifren güncellendi.');}
 async function install(){if(deferredInstall){await deferredInstall.prompt();const result=await deferredInstall.userChoice;if(result.outcome==='accepted')toast('Uygulama ana ekranına ekleniyor.');deferredInstall=null;return;}const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;sheet.innerHTML=sheetHeader('Ana ekranına ekle')+`<div class="sheet-content"><div class="detail-block"><h3>${ios?'iPhone / iPad':'Telefonunda uygulama gibi kullan'}</h3><p>${ios?'Safari’de bu sayfayı aç. Paylaş simgesine dokun, “Ana Ekrana Ekle”yi seç ve “Ekle”ye bas.':'Chrome’da sağ üstteki menüyü aç. “Uygulamayı yükle” veya “Ana ekrana ekle” seçeneğine dokun.'}</p><p class="hint">Ana ekrandaki Sipariş Takip simgesinden paneline hızlıca girebilirsin.</p></div></div>`;if(!sheet.open)sheet.showModal();}
 async function logout(){orderTakerNames.clear();++S.reportRequest;S.report=null;S.reportError='';++S.request;++detailRequest;clearTimeout(searchTimer);S.missingIds=[];S.missingActive=false;S.user=null;S.manageAccounts=false;S.orders=[];S.counts={};S.candidates=[];S.detail=null;S.search='';S.tabSearch='';S.filter='all';if(sheet.open)sheet.close();sheet.innerHTML='';const {error}=await db.auth.signOut({scope:'local'});renderLogin();if(error){await db.auth.signOut({scope:'local'});toast('Oturum kapatıldı.');}}
-document.addEventListener('click',async event=>{if(event.target.closest('a.customer-phone,a.whatsapp-contact,a.branch-phone,a.return-label-open'))return;const el=event.target.closest('button,[data-order]');if(!el)return;if(el.dataset.order){S.missingActive=S.filter==='missing_pending';return showOrder(el.dataset.order);}if(el.dataset.tab){if(el.dataset.tab==='reports'&&!S.admin)return;clearTimeout(searchTimer);++S.request;++S.reportRequest;S.tab=el.dataset.tab;S.search='';S.tabSearch='';S.orders=[];S.total=0;S.filter=cargoNav.find(item=>item[0]===S.tab)?.[3]||'all';renderShell();window.scrollTo(0,0);return S.tab==='reports'?loadReport():loadOrders();}if(el.dataset.filter){clearTimeout(searchTimer);++S.request;S.search='';S.tabSearch='';S.filter=el.dataset.filter;S.orders=[];renderShell();const scrollToMissing=el.dataset.filter==='missing_pending',request=S.request+1;await loadOrders();if(scrollToMissing&&S.user&&S.request===request&&S.filter==='missing_pending'&&!sheet.open)scrollToOrderCards();return;}if(el.dataset.seller)return sellerAccount(el.dataset.seller,el.dataset.mode);switch(el.dataset.action){case'missing-next':return openNextMissing();case'support-note':return openSupportNote(el.dataset.noteOrder);case'customer-note':return showCustomerNote(el.dataset.noteOrder);case'login-mode':return renderLogin(!S.admin);case'toggle-password':{const input=el.parentElement.querySelector('input');input.type=input.type==='password'?'text':'password';el.setAttribute('aria-label',input.type==='password'?'Şifreyi göster':'Şifreyi gizle');break;}case'report-metric':S.reportMetric=el.dataset.metric;return renderShell();case'refresh':return S.manageAccounts?loadCandidates():S.tab==='reports'?loadReport():loadOrders();case'manage-sellers':if(!S.admin)return;S.manageAccounts=true;renderAdmin();return loadCandidates();case'orders-home':S.manageAccounts=false;S.tab='orders';S.filter='pending';renderShell();return loadOrders();case'more':el.disabled=true;return loadOrders(true);case'close-sheet':sheet.close();break;case'cancel-order':return cancelPendingOrder();case'cancel-order-back':return renderDetail();case'edit-order':return editOrder();case'install':return install();case'logout':return logout();case'cari-open':return openCari();case'password-change':return changePassword();case'generate-password':{const values=crypto.getRandomValues(new Uint32Array(18));const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@';const input=document.getElementById('new_password');input.value=Array.from(values,n=>alphabet[n%alphabet.length]).join('');input.type='text';break;}}});
+document.addEventListener('click',async event=>{if(event.target.closest('a.customer-phone,a.whatsapp-contact,a.branch-phone,a.return-label-open'))return;const el=event.target.closest('button,[data-order]');if(!el)return;if(el.dataset.order){S.missingActive=S.filter==='missing_pending';return showOrder(el.dataset.order);}if(el.dataset.tab){if(el.dataset.tab==='reports'&&!S.admin)return;clearTimeout(searchTimer);++S.request;++S.reportRequest;S.tab=el.dataset.tab;S.search='';S.tabSearch='';S.orders=[];S.total=0;S.filter=cargoNav.find(item=>item[0]===S.tab)?.[3]||'all';renderShell();window.scrollTo(0,0);return S.tab==='reports'?loadReport():loadOrders();}if(el.dataset.filter){clearTimeout(searchTimer);++S.request;S.search='';S.tabSearch='';S.filter=el.dataset.filter;S.orders=[];renderShell();const scrollToMissing=el.dataset.filter==='missing_pending',request=S.request+1;await loadOrders();if(scrollToMissing&&S.user&&S.request===request&&S.filter==='missing_pending'&&!sheet.open)scrollToOrderCards();return;}if(el.dataset.seller)return sellerAccount(el.dataset.seller,el.dataset.mode);switch(el.dataset.action){case'missing-next':return openNextMissing();case'support-note':return openSupportNote(el.dataset.noteOrder);case'customer-note':return showCustomerNote(el.dataset.noteOrder);case'login-mode':return renderLogin(!S.admin);case'toggle-password':{const input=el.parentElement.querySelector('input');input.type=input.type==='password'?'text':'password';el.setAttribute('aria-label',input.type==='password'?'Şifreyi göster':'Şifreyi gizle');break;}case'report-metric':S.reportMetric=el.dataset.metric;return renderShell();case'refresh':return S.manageAccounts?loadCandidates():S.tab==='reports'?loadReport():loadOrders();case'manage-sellers':if(!S.admin)return;S.manageAccounts=true;renderAdmin();return loadCandidates();case'orders-home':S.manageAccounts=false;S.tab='orders';S.filter='pending';renderShell();return loadOrders();case'more':el.disabled=true;return loadOrders(true);case'close-sheet':sheet.close();break;case'cancel-order':return cancelPendingOrder();case'cancel-order-back':return renderDetail();case'edit-order':return editOrder();case'install':return install();case'logout':return logout();case'price-list':return openPriceList();case'cari-open':return openCari();case'password-change':return changePassword();case'generate-password':{const values=crypto.getRandomValues(new Uint32Array(18));const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@';const input=document.getElementById('new_password');input.value=Array.from(values,n=>alphabet[n%alphabet.length]).join('');input.type='text';break;}}});
 document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='report-form'){S.reportStart=e.target.start.value;S.reportEnd=e.target.end.value;loadReport();}if(e.target.id==='login-form')authenticate(e.target);if(e.target.id==='support-note-form')saveSupportNote(e.target);if(e.target.id==='edit-form')saveEdit(e.target);if(e.target.id==='cancel-order-form')saveCancelPending(e.target);if(e.target.id==='seller-form')saveSeller(e.target);if(e.target.id==='password-form')savePassword(e.target);});
 document.addEventListener('input',e=>{if(!['search','tab-search'].includes(e.target.id))return;const global=e.target.id==='search';S[global?'search':'tabSearch']=e.target.value;S[global?'tabSearch':'search']='';document.getElementById(global?'tab-search':'search').value='';++S.request;clearTimeout(searchTimer);document.getElementById('search-scope').textContent=searchScope();document.getElementById('pagination').innerHTML='';searchTimer=setTimeout(()=>loadOrders(),350);});
 document.addEventListener('change',e=>{if(e.target.id==='city')loadDistricts(e.target.value);});

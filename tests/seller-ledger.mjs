@@ -44,10 +44,17 @@ try {
    let data = [];
    if (path.endsWith('/token')) data = {access_token:token,refresh_token:'test',expires_in:3600,token_type:'bearer',user};
    if (path.endsWith('/user')) data = user;
+   if (path.endsWith('/gazi_price_list')) {
+    assert.equal(route.request().method(),'GET');
+    assert.equal(new URL(route.request().url()).searchParams.get('published'),'eq.true');
+    data = [{product:'Kalamata',price_min:1750,price_max:2000,note:'5 kg'}];
+   }
    if (path.endsWith('_orders')) data = orders;
    if (path.endsWith('/gazi_cari_statement')) {
     data = admin && !body.p_account ? {admin,accounts:[{id:seller,label,balance:String(balance)}]} :
-     {admin,account_id:seller,balance:String(balance),entries,next:null};
+     {admin,account_id:seller,balance:String(balance),entries,next:null,
+      credit_total:entries.reduce((total,row)=>total+Math.max(Number(row.delta),0),0),
+      debit_total:entries.reduce((total,row)=>total+Math.max(-Number(row.delta),0),0)};
    }
    if (path.endsWith('/gazi_cari_post')) {
     requests.push(body);
@@ -79,6 +86,17 @@ try {
   await page.locator('#username').fill(admin?'test@example.com':'05079970697');
   await page.locator('#password').fill('Test123!');
   await page.locator('#login-form .primary').click();
+  const priceButton = page.getByRole('button',{name:'Fiyat listemiz',exact:true});
+  const newOrder = page.getByRole('button',{name:'Yeni sipariş',exact:true});
+  await priceButton.waitFor();
+  const priceBox = await priceButton.boundingBox();
+  const orderBox = await newOrder.boundingBox();
+  assert.ok(priceBox.x + priceBox.width <= orderBox.x);
+  assert.ok(Math.abs(priceBox.y-orderBox.y) <= 2);
+  await priceButton.click();
+  await page.getByText('Kalamata',{exact:true}).waitFor();
+  assert.equal(await page.locator('#price-list-content input, #price-list-content select').count(),0);
+  await page.locator('#sheet [data-action="close-sheet"]').click();
   await page.locator('[data-tab="account"]').click();
   await page.getByRole('button',{name:'Cari hesap',exact:true}).click();
   if (admin) {
@@ -135,6 +153,14 @@ try {
    await page.getByText('5 kova iade × 60 TL').waitFor();
    assert.equal(requests[4].p_date,'2026-11-17');
    assert.deepEqual(requests[4].p_details,{start:null,sold:0,returned:5,return_start:'2026-11-16',return_end:'2026-11-17'});
+   await page.getByLabel('Hareket türü').selectOption('cash');
+   await page.getByLabel('Müşteri adı soyadı').fill('Test müşteri');
+   await page.getByLabel('Tutar (TL)').fill('6000');
+   await page.getByRole('button',{name:'Kaydet',exact:true}).click();
+   await page.getByText('Satışçının işletmeye borcu').waitFor();
+   await page.getByText('Test müşteri',{exact:true}).waitFor();
+   await page.getByText(/Toplam alacak.*Toplam borç/).waitFor();
+   assert.equal(requests[5].p_customer,'Test müşteri');
   } else {
    await page.getByText(/Bağlantıyı kontrol edip tekrar deneyin/).waitFor();
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();

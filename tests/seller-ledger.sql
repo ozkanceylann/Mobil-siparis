@@ -8,6 +8,8 @@ declare
   other_seller uuid := gen_random_uuid();
   other_admin uuid;
   remittance text;
+  cash text;
+  cash_request uuid := gen_random_uuid();
   request uuid := gen_random_uuid();
   day date := (now() at time zone 'Europe/Istanbul')::date;
   claims text;
@@ -75,6 +77,12 @@ begin
     raise exception 'Duplicate reversal accepted';
   exception when invalid_parameter_value then null;
   end;
+  cash := public.gazi_cari_post(cash_request,seller,'cash',320,day,'Test müşteri');
+  assert public.gazi_cari_post(cash_request,seller,'cash',320,day,'Test müşteri') = cash;
+  assert (public.gazi_cari_statement(seller)->>'balance')::numeric = -5;
+  assert (public.gazi_cari_statement(seller)->>'credit_total')::numeric = 950;
+  assert (public.gazi_cari_statement(seller)->>'debit_total')::numeric = 955;
+  assert public.gazi_cari_statement(seller)->'entries'->0->>'customer' = 'Test müşteri';
   reset role;
   set local role anon;
   begin
