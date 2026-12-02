@@ -424,7 +424,7 @@ async function openPriceList() {
   content.innerHTML = '<p role="alert">Fiyat listesi yüklenemedi.</p><button type="button" class="secondary" data-action="price-list">Tekrar dene</button>';
   return;
  }
- content.innerHTML = data.length ? '<ul class="price-list-items">' + data.map(row =>
+ content.innerHTML = data.length ? '<p class="hint">Fiyatlar kova başınadır. Üst fiyat 1 kova, alt fiyat 10 kova için geçerlidir. Ara adetlerde kova başına fiyat, sipariş adedi arttıkça bu aralık içinde düşer.</p><ul class="price-list-items">' + data.map(row =>
   `<li><span><strong>${esc(row.product)}</strong>${row.note ? `<small>${esc(row.note)}</small>` : ''}</span>
   <span>${money(row.price_min)}${row.price_max != null && Number(row.price_max) !== Number(row.price_min) ? ' – ' + money(row.price_max) : ''}</span></li>`).join('') + '</ul>'
   : '<p>Yayımlanmış fiyat bulunamadı.</p>';

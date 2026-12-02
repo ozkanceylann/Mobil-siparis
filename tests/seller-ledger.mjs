@@ -87,14 +87,14 @@ try {
   await page.locator('#password').fill('Test123!');
   await page.locator('#login-form .primary').click();
   const priceButton = page.getByRole('button',{name:'Fiyat listemiz',exact:true});
-  const newOrder = page.getByRole('button',{name:'Yeni sipariş',exact:true});
-  await priceButton.waitFor();
-  const priceBox = await priceButton.boundingBox();
-  const orderBox = await newOrder.boundingBox();
-  assert.ok(priceBox.x + priceBox.width <= orderBox.x);
-  assert.ok(Math.abs(priceBox.y-orderBox.y) <= 2);
+  await page.waitForFunction(() => {
+   const price = document.querySelector('[data-action="price-list"]')?.getBoundingClientRect();
+   const order = document.querySelector('[data-action="new-order"]')?.getBoundingClientRect();
+   return price?.width > 0 && order?.width > 0 && price.right <= order.left && Math.abs(price.y-order.y) <= 2;
+  });
   await priceButton.click();
   await page.getByText('Kalamata',{exact:true}).waitFor();
+  await page.getByText(/Üst fiyat 1 kova, alt fiyat 10 kova/).waitFor();
   assert.equal(await page.locator('#price-list-content input, #price-list-content select').count(),0);
   await page.locator('#sheet [data-action="close-sheet"]').click();
   await page.locator('[data-tab="account"]').click();
