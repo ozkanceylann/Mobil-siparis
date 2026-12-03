@@ -158,7 +158,7 @@ try {
    assert.deepEqual(requests[4].p_details,{start:null,sold:0,returned:5,return_start:'2026-11-16',return_end:'2026-11-17'});
    await page.getByLabel('Hareket türü').selectOption('customer_remittance');
    await page.getByLabel('Tutar (TL)').fill('1300');
-   await page.getByLabel('Açıklama (isteğe bağlı)').fill('Sevgi Demir EFT');
+   await page.getByLabel('Açıklama (isteğe bağlı)').fill('Örnek müşteri EFT');
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
    await page.getByText('Kalan bakiye: ₺4.150,00').waitFor();
    await page.getByText('₺5.450,00 − ₺1.300,00 = ₺4.150,00',{exact:true}).waitFor();
@@ -177,8 +177,8 @@ try {
    await page.getByText('Kalan bakiye: ₺4.250,00').waitFor();
    assert.equal(requests[7].p_kind,'seller_cash_paid');
    await page.getByText(/Toplam alacak.*Toplam borç/).waitFor();
-   assert.equal(requests[5].p_note,'Sevgi Demir EFT');
-   await page.getByText('Sevgi Demir EFT',{exact:true}).waitFor();
+   assert.equal(requests[5].p_note,'Örnek müşteri EFT');
+   await page.getByText('Örnek müşteri EFT',{exact:true}).waitFor();
   } else {
    await page.getByText(/Bağlantıyı kontrol edip tekrar deneyin/).waitFor();
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
