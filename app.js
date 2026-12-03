@@ -432,12 +432,16 @@ async function openPriceList() {
 const cariAdminId = '9775e1fa-43ea-42d7-8d86-848df4e42fff';
 const cariKinds = {
  opening:['Açılış bakiyesi','Alacak için pozitif, borç için negatif tutar girin.'],
- cash:['Nakit tahsilat','Nakit tahsilat bakiyeyi azaltır.'],
+ cash:['Nakit tahsilat (eski kayıt)',''],
  remittance:['Havale alındı','Satışçıya havaleyle ödenen tutar bakiyeyi azaltır.'],
  payout:['Satışçıya ödeme','İşletmenin satışçıya yaptığı ödeme bakiyeyi azaltır.'],
- period_commission:['Hesap kesimi yap','(Satılan kova − iade edilen kova) × 60 TL'],
- return_commission:['Yalnızca iade','Seçilen iade dönemindeki her kova için bakiyeden 60 TL düşülür.'],
- depot_commission:['Depodan teslim','Girilen cironun %5’i satışçının alacağına eklenir.'],
+ customer_remittance:['Müşteriden alınan Havale','Satışçının müşteriden aldığı havale bakiyeyi azaltır.'],
+ seller_cash:['Satışçıdan Elden Alınan / Verilen','Yönü seçin: satışçıdan alınan tutar bakiyeyi artırır, satışçıya verilen tutar azaltır.'],
+ seller_cash_received:['Satışçıdan Elden Alınan','Satışçıdan alınan tutar bakiyeyi artırır.'],
+ seller_cash_paid:['Satışçıya Elden Verilen','Satışçıya verilen tutar bakiyeyi azaltır.'],
+ period_commission:['Hesap kesimi','(Satılan kova − iade edilen kova) × 60 TL'],
+ return_commission:['Yalnızca iade (Kova Sayısı)','Seçilen iade dönemindeki her kova için bakiyeden 60 TL düşülür.'],
+ depot_commission:['Depodan Satış','Girilen cironun %5’i satışçının alacağına eklenir.'],
  adjustment:['Düzeltme','Bakiyeyi artırmak için pozitif, azaltmak için negatif tutar girin.'],
  reversal:['İptal','Asıl kaydın ters hareketi eklenir.']
 };
@@ -494,7 +498,7 @@ async function openCari(account = null, label = '') {
  const entry = content.querySelector('#cari-entry');
  const history = content.querySelector('#cari-history');
  const more = content.querySelector('#cari-more');
- const kinds = data.admin ? [...(data.has_opening ? [] : ['opening']),'period_commission','return_commission','depot_commission','cash','remittance','payout','adjustment'] : ['remittance'];
+ const kinds = data.admin ? [...(data.has_opening ? [] : ['opening']),'period_commission','return_commission','depot_commission','customer_remittance','seller_cash','payout','adjustment'] : ['remittance'];
  const refresh = () => openCari(account,label);
  const restore = () => renderCariForm({entry,account,kinds,active,refresh});
  restore();
@@ -503,11 +507,17 @@ async function openCari(account = null, label = '') {
   for (const row of page.entries) {
    const item = document.createElement('div');
    item.className = 'seller-row';
-   item.innerHTML = `<div class="row between"><strong>${esc(cariKinds[row.kind][0])}</strong>
+   const movementLabel = cariKinds[row.kind]?.[0] || 'Cari hareket';
+   const delta = Number(row.delta);
+   const calculation = row.balance_after == null ? '' : `<p class="cari-running-balance">
+    Kalan bakiye: <strong>${money(row.balance_after)}</strong><br>
+    <span>${money(Number(row.balance_after) - delta)} ${delta < 0 ? '−' : '+'} ${money(Math.abs(delta))} = ${money(row.balance_after)}</span>
+   </p>`;
+   item.innerHTML = `<div class="row between"><strong>${esc(movementLabel)}</strong>
     <strong>${Number(row.delta)>0?'+':''}${money(row.delta)}</strong></div>
     <p class="sub">${esc(row.date.split('-').reverse().join('.'))}${data.admin?' · #'+esc(row.id):''}${row.reversed?' · İptal edildi':''}
     ${row.reverses_id?' · İptal edilen kayıt #'+esc(row.reverses_id):''}</p>
-    ${row.customer?`<p>${esc(row.customer)}</p>`:''}${row.note?`<p>${esc(row.note)}</p>`:''}`;
+    ${row.customer?`<p>${esc(row.customer)}</p>`:''}${row.note?`<p>${esc(row.note)}</p>`:''}${calculation}`;
    if (data.admin && row.kind !== 'reversal' && !row.reversed) {
     const cancel = document.createElement('button');
     cancel.className = 'text-btn';
@@ -559,9 +569,9 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
     ${dateField('return_start','İade başlangıç tarihi','',false)}
     ${dateField('return_end','İade bitiş tarihi','',false)}
    </fieldset></fieldset>`:''}
+  ${kinds.includes('seller_cash')?'<label class="field" id="cari-cash-direction" hidden><span>İşlem yönü</span><select name="cash_direction"><option value="received">Satışçıdan elden alınan</option><option value="paid">Satışçıya elden verilen</option></select></label>':''}
   ${reversal?'':'<label class="field" id="cari-amount"><span>Tutar (TL)</span><input name="amount" inputmode="decimal" maxlength="16" required></label>'}
   <div id="cari-date">${dateField('date','<span>İşlem tarihi</span>',today)}</div>
-  ${kinds.includes('cash') ? '<label class="field" id="cari-customer" hidden>Müşteri adı soyadı<input name="customer" maxlength="160" disabled></label>' : ''}
   <label class="field" id="cari-note"><span id="cari-note-label">Açıklama</span><textarea name="note" maxlength="500" rows="2"></textarea></label>
   ${hasCommission?'<p id="cari-preview" class="hint" aria-live="polite"></p>':''}
   <p class="hint" id="cari-effect"></p><p class="form-error" role="alert"></p>
@@ -577,12 +587,8 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
   const period = type === 'period_commission' || returnOnly;
   const depot = type === 'depot_commission';
   entry.querySelector('#cari-effect').textContent = cariKinds[type][1];
-  const customer = form.elements.namedItem('customer');
-  if (customer) {
-   const cash = type === 'cash';
-   customer.closest('label').hidden = customer.disabled = !cash;
-   customer.required = cash;
-  }
+  const cashDirection = form.querySelector('#cari-cash-direction');
+  if (cashDirection) cashDirection.hidden = cashDirection.querySelector('select').disabled = type !== 'seller_cash';
   if (note) {
    note.required = ['adjustment','reversal'].includes(type);
    entry.querySelector('#cari-note-label').textContent = note.required ? 'İşlem nedeni' : 'Açıklama (isteğe bağlı)';
@@ -623,7 +629,7 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
   const returnOnly = type === 'return_commission';
   const period = type === 'period_commission' || returnOnly;
   const depot = type === 'depot_commission';
-  const positiveOnly = ['cash','remittance','payout','depot_commission'].includes(type);
+  const positiveOnly = ['remittance','payout','depot_commission','customer_remittance','seller_cash'].includes(type);
   errorBox.textContent = '';
   if (!period && !reversal && (!/^-?[0-9]{1,12}(\.[0-9]{1,2})?$/.test(amount) ||
       Number(amount) === 0 || (positiveOnly && Number(amount) < 0))) {
@@ -637,15 +643,15 @@ function renderCariForm({entry,account,kinds,active,refresh,reversal,restore}) {
    errorBox.textContent = 'İade tarihlerini kullanmak için iade edilen kova sayısını girin.';
    return;
   }
-  const payload = {p_account:account,p_kind:returnOnly?'period_commission':type,
+  const payload = {p_account:account,p_kind:returnOnly?'period_commission':type==='seller_cash'?(values.get('cash_direction')==='paid'?'seller_cash_paid':'seller_cash_received'):type,
    p_date:period ? values.get(returnOnly?'return_end':'sale_end') : values.get('date')};
   if (period) payload.p_details = {
    start:values.get('start'),sold:Number(values.get('sold')),returned,
    return_start:returnStart,return_end:returnEnd
   };
   else if (depot) payload.p_details = {revenue:amount};
-  else Object.assign(payload,{p_amount:reversal?null:Number(amount),p_note:values.get('note')?.trim() || null,
-   p_customer:values.get('customer')?.trim() || null,p_reverses:reversal?.id || null});
+  else Object.assign(payload,{p_amount:reversal?null:Number(amount),p_note:values.get('note')?.trim() || (type==='seller_cash'?(values.get('cash_direction')==='paid'?'Satışçıya elden verildi':'Satışçıdan elden alındı'):null),
+   p_customer:null,p_reverses:reversal?.id || null});
   const userId = S.user.id;
   fields.disabled = true;
   try {

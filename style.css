@@ -366,6 +366,7 @@ dialog{background:#142219;color:var(--ink);border:1px solid #d4a85750;border-rad
 .cari-fields { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .cari-account { display: flex; justify-content: space-between; gap: .75rem; margin-bottom: .5rem; text-align: start; }
 #cari-history .seller-row { overflow-wrap: anywhere; }
+#cari-history .cari-running-balance { margin: 7px 0 3px; font-size: 13px; }
 #cari-more[hidden] { display: none; }
 #cari-entry [hidden] { display: none; }
 

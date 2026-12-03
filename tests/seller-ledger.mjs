@@ -62,11 +62,12 @@ try {
      dropResponse = false;
      return route.abort();
     }
-    const delta = {cash:-body.p_amount,remittance:-body.p_amount,reversal:-Number(entries[0]?.delta)}[body.p_kind];
+    const delta = {remittance:-body.p_amount,payout:-body.p_amount,seller_cash_paid:-body.p_amount,customer_remittance:-body.p_amount,
+     reversal:-Number(entries[0]?.delta)}[body.p_kind] ?? Number(body.p_amount);
     balance += delta;
     if (body.p_reverses) entries[0].reversed = true;
     data = String(entries.length+1);
-    entries.unshift({id:data,kind:body.p_kind,delta:String(delta),date:body.p_date,
+    entries.unshift({id:data,kind:body.p_kind,delta:String(delta),balance_after:String(balance),date:body.p_date,
      customer:body.p_customer,note:body.p_note,reverses_id:body.p_reverses});
    }
    if (path.endsWith('/gazi_cari_commission')) {
@@ -76,7 +77,7 @@ try {
     const delta = period ? (details.sold-details.returned)*60 : Number(details.revenue)*0.05;
     balance += delta;
     data = String(entries.length+1);
-    entries.unshift({id:data,kind:body.p_kind,delta:String(delta),date:body.p_date,
+    entries.unshift({id:data,kind:body.p_kind,delta:String(delta),balance_after:String(balance),date:body.p_date,
      note:period?(details.start?'100 kova satış · 10 kova iade':'5 kova iade × 60 TL'):'Depodan teslim cirosu 7000,00 TL · %5 komisyon'});
    }
    await route.fulfill({json:data});
@@ -104,7 +105,9 @@ try {
    await page.getByRole('heading',{name:label,exact:true}).waitFor();
    await page.getByLabel('Hareket türü').selectOption('payout');
    await page.getByText('İşletmenin satışçıya yaptığı ödeme bakiyeyi azaltır.').waitFor();
-   await page.getByLabel('Hareket türü').selectOption('remittance');
+   await page.getByLabel('Hareket türü').selectOption('customer_remittance');
+   await page.getByText('Satışçının müşteriden aldığı havale bakiyeyi azaltır.').waitFor();
+   assert.equal(await page.locator('select[name="kind"] option[value="cash"]').count(),0);
   } else {
    assert.equal(await page.getByLabel('Hareket türü').count(),0);
    assert.equal(await page.getByLabel('Müşteri adı soyadı').count(),0);
@@ -153,14 +156,29 @@ try {
    await page.getByText('5 kova iade × 60 TL').waitFor();
    assert.equal(requests[4].p_date,'2026-11-17');
    assert.deepEqual(requests[4].p_details,{start:null,sold:0,returned:5,return_start:'2026-11-16',return_end:'2026-11-17'});
-   await page.getByLabel('Hareket türü').selectOption('cash');
-   await page.getByLabel('Müşteri adı soyadı').fill('Test müşteri');
-   await page.getByLabel('Tutar (TL)').fill('6000');
+   await page.getByLabel('Hareket türü').selectOption('customer_remittance');
+   await page.getByLabel('Tutar (TL)').fill('1300');
+   await page.getByLabel('Açıklama (isteğe bağlı)').fill('Sevgi Demir EFT');
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
-   await page.getByText('Satışçının işletmeye borcu').waitFor();
-   await page.getByText('Test müşteri',{exact:true}).waitFor();
+   await page.getByText('Kalan bakiye: ₺4.150,00').waitFor();
+   await page.getByText('₺5.450,00 − ₺1.300,00 = ₺4.150,00',{exact:true}).waitFor();
+   await page.getByLabel('Hareket türü').selectOption('seller_cash');
+   await page.getByLabel('İşlem yönü').selectOption('received');
+   await page.getByLabel('Tutar (TL)').fill('200');
+   await page.getByRole('button',{name:'Kaydet',exact:true}).click();
+   await page.getByText('Satışçıdan Elden Alınan',{exact:true}).waitFor();
+   await page.getByText('Kalan bakiye: ₺4.350,00').waitFor();
+   assert.equal(requests[6].p_kind,'seller_cash_received');
+   await page.getByLabel('Hareket türü').selectOption('seller_cash');
+   await page.getByLabel('İşlem yönü').selectOption('paid');
+   await page.getByLabel('Tutar (TL)').fill('100');
+   await page.getByRole('button',{name:'Kaydet',exact:true}).click();
+   await page.getByText('Satışçıya Elden Verilen',{exact:true}).waitFor();
+   await page.getByText('Kalan bakiye: ₺4.250,00').waitFor();
+   assert.equal(requests[7].p_kind,'seller_cash_paid');
    await page.getByText(/Toplam alacak.*Toplam borç/).waitFor();
-   assert.equal(requests[5].p_customer,'Test müşteri');
+   assert.equal(requests[5].p_note,'Sevgi Demir EFT');
+   await page.getByText('Sevgi Demir EFT',{exact:true}).waitFor();
   } else {
    await page.getByText(/Bağlantıyı kontrol edip tekrar deneyin/).waitFor();
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
@@ -175,7 +193,7 @@ try {
   assert.deepEqual(errors,[]);
   await context.close();
  }
- console.log('PASS: seller and admin at 320px, amount validation, ledger display, remittance and reversal, period and depot commissions, retry request ID.');
+ console.log('PASS: seller and admin at 320px, amount validation, running balances, remittance and reversal, period/depot/return commissions, customer transfer, cash directions and retry request ID.');
 } finally {
  await browser?.close();
  server.close();
