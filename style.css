@@ -377,3 +377,8 @@ dialog{background:#142219;color:var(--ink);border:1px solid #d4a85750;border-rad
 .price-list-items li{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:12px 0;border-bottom:1px solid var(--line,#d8e3dc)}
 .price-list-items small{display:block}
 .price-list-items li > span:last-child{text-align:right}
+
+/* Cari hesap: bakiye ve borç/alacak bilgilendirmesi */
+#cari-content .cari-positive { color: #16803c; }
+#cari-content .cari-negative { color: #dc2626; }
+#cari-content .cari-neutral { color: #9ca3af; }
