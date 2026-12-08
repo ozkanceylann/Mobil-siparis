@@ -445,6 +445,10 @@ const cariKinds = {
  adjustment:['Düzeltme','Bakiyeyi artırmak için pozitif, azaltmak için negatif tutar girin.'],
  reversal:['İptal','Asıl kaydın ters hareketi eklenir.']
 };
+function cariBalanceClass(value) {
+ const amount = Number(value);
+ return amount > 0 ? 'cari-positive' : amount < 0 ? 'cari-negative' : 'cari-neutral';
+}
 function cariButton() {
  return S.user && (!S.admin || S.user.id === cariAdminId)
   ? '<button class="secondary" data-action="cari-open">Cari hesap</button>' : '';
@@ -477,7 +481,7 @@ async function openCari(account = null, label = '') {
  }
  if (data.accounts) {
   content.innerHTML = data.accounts.map(item => `<button class="secondary cari-account" type="button"
-   data-cari-account="${esc(item.id)}"><span>${esc(item.label)}</span><strong>${money(item.balance)}</strong></button>`).join('') ||
+   data-cari-account="${esc(item.id)}"><span>${esc(item.label)}</span><strong class="${cariBalanceClass(item.balance)}">${money(item.balance)}</strong></button>`).join('') ||
    '<p>Satışçı hesabı bulunamadı.</p>';
   content.querySelectorAll('[data-cari-account]').forEach(button => {
    button.onclick = () => openCari(button.dataset.cariAccount,button.firstElementChild.textContent);
@@ -485,10 +489,10 @@ async function openCari(account = null, label = '') {
   return;
  }
  const balance = Number(data.balance);
- const direction = balance > 0 ? 'İşletmenin satışçıya borcu' :
-  balance < 0 ? 'Satışçının işletmeye borcu' : 'Açık borç yok';
+ const direction = balance > 0 ? (data.admin ? 'Satışçıya borcumuz var' : 'Alacağın var') :
+  balance < 0 ? (data.admin ? 'Satışçıdan alacağımız var' : 'Borcun var') : 'Borcun veya alacağın yok';
  content.innerHTML = `${data.admin ? '<button class="text-btn" id="cari-back" type="button">← Satışçı hesapları</button>' : ''}
-  <div class="detail-block"><h3>${money(data.balance)}</h3><p>${direction}</p>
+  <div class="detail-block"><h3 class="${cariBalanceClass(balance)}">${money(data.balance)}</h3><p class="${cariBalanceClass(balance)}">${direction}</p>
    ${data.credit_total == null ? '' : `<p>Toplam alacak: ${money(data.credit_total)} · Toplam borç: ${money(data.debit_total)}</p>`}</div>
   <div class="detail-block" id="cari-entry"></div>
   <h3>Hareketler</h3><div id="cari-history"></div>
