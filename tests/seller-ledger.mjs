@@ -121,7 +121,7 @@ try {
   await page.getByLabel('Tutar (TL)').fill('100,25');
   await page.getByRole('button',{name:'Kaydet',exact:true}).click();
   if (admin) {
-   await page.getByText('Satışçının işletmeye borcu').waitFor();
+   await page.getByText('Satışçıya borcumuz var').waitFor();
    assert.equal(requests[0].p_account,seller);
    await page.getByRole('button',{name:'Hareketi iptal et',exact:true}).click();
    await page.getByLabel('İşlem nedeni').fill('Yanlış kayıt');
@@ -182,7 +182,7 @@ try {
   } else {
    await page.getByText(/Bağlantıyı kontrol edip tekrar deneyin/).waitFor();
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
-   await page.getByText('Satışçının işletmeye borcu').waitFor();
+   await page.getByText('Borcun var').waitFor();
    await page.getByText('<Test Havale>',{exact:true}).waitFor();
    assert.equal(requests[0].p_request,requests[1].p_request);
    assert.equal(requests[1].p_account,null);
