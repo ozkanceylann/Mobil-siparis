@@ -216,6 +216,7 @@ dialog{background:#142219;color:var(--ink);border:1px solid #d4a85750;border-rad
 .customer-order-history{margin-top:10px;border:1px solid #78936b55;border-radius:10px;background:#15291d66;min-width:0;max-width:100%;text-align:left;color:#e1e8d8}
 .customer-order-history summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;min-height:42px;padding:8px 10px;white-space:normal}
 .customer-order-history summary::-webkit-details-marker{display:none}
+.customer-order-badges{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
 .customer-order-history summary>span:first-child{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;min-width:0}
 .customer-order-history summary strong{display:inline-flex;align-items:center;min-height:26px;padding:3px 8px;border:1px solid #bda46d88;border-radius:7px;background:#c7a56a1c;font-size:12px;font-weight:700;color:#ecd8ae}
 .customer-order-history summary small{font-size:10px;color:#b8cbb0;font-weight:400}
