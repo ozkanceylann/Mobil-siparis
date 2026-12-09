@@ -55,6 +55,8 @@ dialog{background:#142219;color:var(--ink);border:1px solid #d4a85750;border-rad
 /* Separate shipping phase badges and filters. */
 .badge.undelivered,.badge.support{background:#623832;color:#ffc7ba;border-color:#9c635966}
 .badge.returning{background:#5b4328;color:#ffe0aa;border-color:#b78b5066}
+.badge.return-count-zero{background:#e7f3e9;color:#357749;border:1px solid #bcdcc3}
+.badge.return-count-positive{background:#fae9e6;color:#a53b36;border:1px solid #e4b9b3}
 .badge.arrived,.badge.distribution{background:#355341;color:#cde9c9;border-color:#74927066}
 .chip[data-filter="undelivered"],.chip[data-filter="support"]{color:#efaaa1}
 .chip[data-filter="undelivered"].active,.chip[data-filter="support"].active{background:#78423a;border-color:#a66a5e;color:#ffe2dc}
@@ -217,6 +219,7 @@ dialog{background:#142219;color:var(--ink);border:1px solid #d4a85750;border-rad
 .customer-order-history summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;min-height:42px;padding:8px 10px;white-space:normal}
 .customer-order-history summary::-webkit-details-marker{display:none}
 .customer-order-badges{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.customer-order-badges .badge{display:inline-flex;align-items:center;padding:3px 7px}
 .customer-order-history summary>span:first-child{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;min-width:0}
 .customer-order-history summary strong{display:inline-flex;align-items:center;min-height:26px;padding:3px 8px;border:1px solid #bda46d88;border-radius:7px;background:#c7a56a1c;font-size:12px;font-weight:700;color:#ecd8ae}
 .customer-order-history summary small{font-size:10px;color:#b8cbb0;font-weight:400}
