@@ -149,7 +149,7 @@ try {
    await page.getByLabel('Depodan teslim cirosu (TL)').fill('7000');
    await page.getByText(/Komisyon:.*350/).waitFor();
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
-   await page.getByText('Depodan teslim cirosu 7000,00 TL · %5 komisyon').waitFor();
+   await page.getByText('Depodan teslim cirosu 7.000,00 TL · %5 komisyon').waitFor();
    assert.equal(requests[3].p_details.revenue,'7000');
    await page.getByLabel('Hareket türü').selectOption('return_commission');
    assert.equal(await page.getByLabel('Satış dönemi başlangıcı').isVisible(),false);
