@@ -112,9 +112,9 @@ try {
    await page.getByLabel('Müşteri adı soyadı').fill('İade Test Müşterisi');
    assert.equal(await page.locator('select[name="kind"] option[value="cash"], select[name="kind"] option[value="opening"], select[name="kind"] option[value="adjustment"]').count(),0);
   } else {
+   await page.getByRole('heading',{name:'Cari hareket ekle'}).waitFor();
    assert.equal(await page.getByLabel('Hareket türü').count(),1);
    assert.equal(await page.getByLabel('Müşteri adı soyadı').count(),1);
-   await page.getByRole('heading',{name:'Cari hareket ekle'}).waitFor();
    await page.getByLabel('Müşteri adı soyadı').fill('Ahmet Test');
    await page.getByLabel('Açıklama (isteğe bağlı)').fill('<Test Havale>');
    await page.getByLabel('Tutar (TL)').fill('0');
