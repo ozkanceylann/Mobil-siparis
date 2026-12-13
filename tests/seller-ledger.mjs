@@ -78,7 +78,7 @@ try {
     balance += delta;
     data = String(entries.length+1);
     entries.unshift({id:data,kind:body.p_kind,delta:String(delta),balance_after:String(balance),date:body.p_date,
-     note:period?(details.start?'100 kova satış · 10 kova iade':'5 kova iade × 60 TL'):'Depodan teslim cirosu 7000,00 TL · %5 komisyon'});
+     note:period?(details.start?'100 kova satış · 10 kova iade':'5 kova iade × 60 TL'):`Depodan teslim cirosu ${Number(details.revenue).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})} TL · %5 komisyon`});
    }
    await route.fulfill({json:data});
   });
@@ -205,6 +205,7 @@ try {
    await page.getByLabel('Depodan teslim cirosu (TL)').fill('1000');
    await page.getByText(/Komisyon:.*50/).waitFor();
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
+   await page.getByText('Depodan teslim cirosu 1.000,00 TL · %5 komisyon').waitFor();
    assert.equal(requests[3].p_kind,'depot_commission');
    assert.equal(requests[3].p_details.revenue,'1000');
   }
