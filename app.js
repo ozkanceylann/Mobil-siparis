@@ -485,67 +485,11 @@ async function openCari(account = null, label = '') {
   return;
  }
  if (data.accounts) {
-  // The review is a separate admin-only control; it never changes cari money movements.
-  const reviewResult = await db.rpc('gazi_cari_review_list');
-  if (!active()) return;
-  const canReview = !reviewResult.error && Array.isArray(reviewResult.data);
-  const reviews = new Map((canReview ? reviewResult.data : []).map(item => [String(item.account_id),{
-   latest_id:String(item.latest_id),processed:item.processed === true
-  }]));
-  content.innerHTML =
-   (canReview
-    ? '<p class="hint cari-review-hint">Her satışçının yanındaki tiki kullanın. Yeni cari hareket geldiğinde işaret kendiliğinden kalkar.</p>'
-    : '<p class="form-error" role="alert">İşlendi işaretleri yüklenemedi. Cariyi tekrar açıp deneyin.</p>') +
-   (data.accounts.map(item => {
-    const marked = reviews.get(String(item.id))?.processed === true;
-    return `<div class="cari-account-row">
-     <button class="secondary cari-account" type="button" data-cari-account="${esc(item.id)}">
-      <span class="cari-account-name">${esc(item.label)}</span><strong class="${cariBalanceClass(item.balance)}">${money(item.balance)}</strong>
-     </button>
-     ${canReview ? `<button type="button" class="cari-review-toggle ${marked?'is-processed':''}"
-      data-cari-review="${esc(item.id)}" aria-pressed="${marked?'true':'false'}"
-      aria-label="${esc(item.label)} cari hesabı: ${marked?'İşlendi işaretini kaldır':'İşlendi olarak işaretle'}">
-      <span class="cari-review-check" aria-hidden="true">${marked?'✓':'○'}</span>
-      <span class="cari-review-text">${marked?'İşlendi':'İşaretle'}</span>
-     </button>` : ''}
-    </div>`;
-   }).join('') || '<p>Satışçı hesabı bulunamadı.</p>') +
-   '<p class="form-error" id="cari-review-error" role="alert"></p>';
+  content.innerHTML = data.accounts.map(item => `<button class="secondary cari-account" type="button"
+   data-cari-account="${esc(item.id)}"><span>${esc(item.label)}</span><strong class="${cariBalanceClass(item.balance)}">${money(item.balance)}</strong></button>`).join('') ||
+   '<p>Satışçı hesabı bulunamadı.</p>';
   content.querySelectorAll('[data-cari-account]').forEach(button => {
    button.onclick = () => openCari(button.dataset.cariAccount,button.firstElementChild.textContent);
-  });
-  content.querySelectorAll('[data-cari-review]').forEach(button => {
-   button.onclick = async () => {
-    const id = button.dataset.cariReview;
-    const review = reviews.get(id) || {latest_id:'0',processed:false};
-    const markProcessed = !review.processed;
-    const status = content.querySelector('#cari-review-error');
-    status.textContent = '';
-    button.disabled = true;
-    const result = await db.rpc('gazi_cari_review_set',{
-     p_account:id,p_seen_latest:review.latest_id,p_processed:markProcessed
-    });
-    if (!active() || !button.isConnected) return;
-    button.disabled = false;
-    if (result.error) {
-     status.textContent = cariError(result.error);
-     return;
-    }
-    const updated = {
-     latest_id:String(result.data?.latest_id ?? review.latest_id),
-     processed:result.data?.processed === true
-    };
-    reviews.set(id,updated);
-    button.classList.toggle('is-processed',updated.processed);
-    button.setAttribute('aria-pressed',String(updated.processed));
-    button.setAttribute('aria-label',button.closest('.cari-account-row').querySelector('.cari-account-name').textContent+
-     ' cari hesabı: '+(updated.processed?'İşlendi işaretini kaldır':'İşlendi olarak işaretle'));
-    button.querySelector('.cari-review-check').textContent = updated.processed ? '✓' : '○';
-    button.querySelector('.cari-review-text').textContent = updated.processed ? 'İşlendi' : 'İşaretle';
-    if (markProcessed && !updated.processed) {
-     status.textContent = 'Bu hesaba yeni bir hareket geldi. Hareketleri kontrol edip yeniden işaretleyin.';
-    }
-   };
   });
   return;
  }
@@ -556,7 +500,7 @@ async function openCari(account = null, label = '') {
   <div class="detail-block"><h3 class="${cariBalanceClass(balance)}">${money(data.balance)}</h3><p class="${cariBalanceClass(balance)}">${direction}</p>
    ${data.credit_total == null ? '' : `<p>Toplam alacak: ${money(data.credit_total)} · Toplam borç: ${money(data.debit_total)}</p>`}</div>
   <div class="detail-block" id="cari-entry"></div>
-  <h3>Hareketler</h3><div id="cari-history"></div>
+  <h3>Hareketler</h3>${data.admin ? '<p class="cari-entry-review-hint">İşlediğiniz her harekete ayrı ayrı tik koyabilirsiniz.</p>' : ''}<div id="cari-history"></div>
   <button class="secondary" id="cari-more" type="button" hidden>Daha fazla hareket</button>
   <p class="form-error" id="cari-history-error" role="alert"></p>`;
  if (data.admin) content.querySelector('#cari-back').onclick = () => openCari();
@@ -584,6 +528,44 @@ async function openCari(account = null, label = '') {
     ${row.reverses_id?' · İptal edilen kayıt #'+esc(row.reverses_id):''}</p>
     ${row.customer?`<p>${esc(row.customer)}</p>`:''}${row.note?`<p>${esc(row.note)}</p>`:''}${calculation}`;
    if (data.admin && row.kind !== 'reversal' && !row.reversed) {
+    const reviewBar = document.createElement('div');
+    reviewBar.className = 'cari-entry-review-bar';
+    const reviewButton = document.createElement('button');
+    reviewButton.type = 'button';
+    reviewButton.className = 'cari-entry-review-toggle';
+    reviewButton.dataset.cariEntryReview = String(row.id);
+    const reviewError = document.createElement('span');
+    reviewError.className = 'cari-entry-review-error';
+    reviewError.setAttribute('role','alert');
+    let processed = row.processed === true;
+    const renderReview = () => {
+     reviewButton.classList.toggle('is-processed',processed);
+     reviewButton.setAttribute('aria-pressed',String(processed));
+     reviewButton.setAttribute('aria-label','Hareket #'+row.id+': '+(processed?'İşlendi işaretini kaldır':'İşlendi olarak işaretle'));
+     reviewButton.textContent = processed ? '✓ İşlendi' : '○ İşaretle';
+    };
+    renderReview();
+    reviewButton.onclick = async () => {
+     reviewError.textContent = '';
+     reviewButton.disabled = true;
+     const result = await db.rpc('gazi_cari_entry_review_set',{
+      p_entry_id:row.id,p_processed:!processed
+     });
+     if (!active() || !reviewButton.isConnected) return;
+     reviewButton.disabled = false;
+     if (result.error) {
+      reviewError.textContent = cariError(result.error);
+      return;
+     }
+     if (String(result.data?.entry_id) !== String(row.id) || typeof result.data?.processed !== 'boolean') {
+      reviewError.textContent = 'İşlem durumu doğrulanamadı; cari hesabı tekrar açın.';
+      return;
+     }
+     processed = result.data.processed;
+     renderReview();
+    };
+    reviewBar.append(reviewError,reviewButton);
+    item.prepend(reviewBar);
     const cancel = document.createElement('button');
     cancel.className = 'text-btn';
     cancel.type = 'button';
