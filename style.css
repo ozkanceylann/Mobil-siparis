@@ -370,15 +370,12 @@ dialog{background:#142219;color:var(--ink);border:1px solid #d4a85750;border-rad
 
 .cari-fields { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .cari-account { display: flex; justify-content: space-between; gap: .75rem; margin-bottom: .5rem; text-align: start; }
-.cari-account-row { display: flex; align-items: stretch; gap: 7px; margin-bottom: 9px; min-width: 0; }
-.cari-account-row .cari-account { flex: 1 1 auto; width: auto; min-width: 0; margin-bottom: 0; padding: 11px 10px; justify-content: space-between; text-align: start; overflow-wrap: anywhere; }
-.cari-account-row .cari-account-name { flex: 1 1 auto; min-width: 0; }
-.cari-account-row .cari-account strong { flex: 0 0 auto; font-size: 13px; white-space: nowrap; }
-.cari-review-toggle { flex: 0 0 78px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 7px 5px; background: #fff; color: #64756a; border: 1px solid #d9e2da; border-radius: 13px; font-size: 11px; font-weight: 700; }
-.cari-review-toggle .cari-review-check { display: grid; place-items: center; width: 22px; height: 22px; border: 1.5px solid currentColor; border-radius: 7px; font-size: 16px; line-height: 1; font-weight: 800; }
-.cari-review-toggle.is-processed { background: #d9f1e1; border-color: #60b981; color: #156638; }
-.cari-review-hint { font-size: 12px; margin: 0 0 12px; }
-
+/* Per-entry admin processing markers; no checkmarks on seller account list. */
+.cari-entry-review-hint { color: var(--muted); font-size: 12px; margin: 7px 0 10px; }
+.cari-entry-review-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: -2px 0 9px; }
+.cari-entry-review-toggle { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; min-width: 85px; padding: 7px 10px; border: 1px solid #ccd6ce; border-radius: 10px; background: #f5f7f5; color: #5c6d61; font-size: 12px; font-weight: 750; white-space: nowrap; }
+.cari-entry-review-toggle.is-processed { background: #def3e6; border-color: #76c594; color: #116534; }
+.cari-entry-review-error { font-size: 11px; color: var(--danger); flex: 1 1 100%; }
 #cari-history .seller-row { overflow-wrap: anywhere; }
 #cari-history .cari-running-balance { margin: 7px 0 3px; font-size: 13px; }
 #cari-more[hidden] { display: none; }
