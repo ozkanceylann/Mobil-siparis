@@ -121,12 +121,12 @@ try {
    await page.locator('[data-cari-review]').waitFor();
    assert.equal(await page.locator('[data-cari-review]').getAttribute('aria-pressed'),'false');
    await page.locator('[data-cari-review]').click();
-   await page.getByRole('button',{name:'İşlendi',exact:true}).waitFor();
+   await page.locator('.cari-review-text').getByText('İşlendi',{exact:true}).waitFor();
    assert.equal(reviewRequests[0].p_seen_latest,'0');
    await page.locator('[data-cari-review]').click();
-   await page.getByRole('button',{name:'İşaretle',exact:true}).waitFor();
+   await page.locator('.cari-review-text').getByText('İşaretle',{exact:true}).waitFor();
    await page.locator('[data-cari-review]').click();
-   await page.getByRole('button',{name:'İşlendi',exact:true}).waitFor();
+   await page.locator('.cari-review-text').getByText('İşlendi',{exact:true}).waitFor();
    await page.locator('.cari-account').click();
    await page.getByRole('heading',{name:label,exact:true}).waitFor();
    await page.getByLabel('Hareket türü').selectOption('payout');
@@ -155,7 +155,7 @@ try {
    await page.getByText('Satışçıya borcumuz var').waitFor();
    assert.equal(requests[0].p_account,seller);
    await page.locator('#cari-back').click();
-   await page.getByRole('button',{name:'İşaretle',exact:true}).waitFor();
+   await page.locator('.cari-review-text').getByText('İşaretle',{exact:true}).waitFor();
    assert.equal(await page.locator('[data-cari-review]').getAttribute('aria-pressed'),'false');
    await page.locator('.cari-account').click();
    await page.getByRole('button',{name:'Hareketi iptal et',exact:true}).click();
