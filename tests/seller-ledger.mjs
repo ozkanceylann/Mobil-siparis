@@ -27,7 +27,7 @@ try {
   const errors = [];
   const requests = [];
   const reviewRequests = [];
-  let processedThrough = null;
+  const reviewed = new Set();
   const seller = '00000000-0000-4000-8000-000000000001';
   const user = {id:admin?'9775e1fa-43ea-42d7-8d86-848df4e42fff':seller, email:'test@example.com',
    app_metadata:admin?{firma:'gazi'}:{role:'seller',firma:'seller',seller_phone:'05079970697'},
@@ -54,24 +54,19 @@ try {
    if (path.endsWith('_orders')) data = orders;
    if (path.endsWith('/gazi_cari_statement')) {
     data = admin && !body.p_account ? {admin,accounts:[{id:seller,label,balance:String(balance)}]} :
-     {admin,account_id:seller,balance:String(balance),entries,next:null,
+     {admin,account_id:seller,balance:String(balance),entries:entries.map(e=>({...e,processed:admin&&reviewed.has(e.id)})),next:null,
       credit_total:entries.reduce((total,row)=>total+Math.max(Number(row.delta),0),0),
       debit_total:entries.reduce((total,row)=>total+Math.max(-Number(row.delta),0),0)};
    }
-   if (path.endsWith('/gazi_cari_review_list')) {
-    assert.equal(admin,true,'Only admin can load review statuses');
-    const latest = entries.filter(e=>e.kind!=='reversal' && !e.reversed)
-     .reduce((max,e)=>Math.max(max,Number(e.id)),0);
-    data = [{account_id:seller,latest_id:String(latest),processed:processedThrough===String(latest)}];
-   }
-   if (path.endsWith('/gazi_cari_review_set')) {
-    assert.equal(admin,true,'Only admin can set processed status');
-    assert.equal(body.p_account,seller);
+   if (path.endsWith('/gazi_cari_entry_review_set')) {
+    assert.equal(admin,true,'Only admin can mark individual entries');
+    const id = String(body.p_entry_id);
+    const record = entries.find(e=>e.id===id && e.kind!=='reversal' && !e.reversed);
+    assert.ok(record,'Entry must exist and be active');
     reviewRequests.push(body);
-    processedThrough = body.p_processed ? String(body.p_seen_latest) : null;
-    const latest = entries.filter(e=>e.kind!=='reversal' && !e.reversed)
-     .reduce((max,e)=>Math.max(max,Number(e.id)),0);
-    data = {account_id:seller,latest_id:String(latest),processed:processedThrough===String(latest)};
+    if (body.p_processed) reviewed.add(id);
+    else reviewed.delete(id);
+    data = {entry_id:id,processed:reviewed.has(id)};
    }
    if (path.endsWith('/gazi_cari_post')) {
     requests.push(body);
@@ -118,15 +113,8 @@ try {
   await page.locator('[data-tab="account"]').click();
   await page.getByRole('button',{name:'Cari hesap',exact:true}).click();
   if (admin) {
-   await page.locator('[data-cari-review]').waitFor();
-   assert.equal(await page.locator('[data-cari-review]').getAttribute('aria-pressed'),'false');
-   await page.locator('[data-cari-review]').click();
-   await page.locator('.cari-review-text').getByText('İşlendi',{exact:true}).waitFor();
-   assert.equal(reviewRequests[0].p_seen_latest,'0');
-   await page.locator('[data-cari-review]').click();
-   await page.locator('.cari-review-text').getByText('İşaretle',{exact:true}).waitFor();
-   await page.locator('[data-cari-review]').click();
-   await page.locator('.cari-review-text').getByText('İşlendi',{exact:true}).waitFor();
+   await page.locator('.cari-account').waitFor();
+   assert.equal(await page.locator('[data-cari-review], [data-cari-entry-review]').count(),0);
    await page.locator('.cari-account').click();
    await page.getByRole('heading',{name:label,exact:true}).waitFor();
    await page.getByLabel('Hareket türü').selectOption('payout');
@@ -139,7 +127,7 @@ try {
    assert.equal(await page.locator('select[name="kind"] option[value="cash"], select[name="kind"] option[value="opening"], select[name="kind"] option[value="adjustment"]').count(),0);
   } else {
    await page.getByRole('heading',{name:'Cari hareket ekle'}).waitFor();
-   assert.equal(await page.locator('[data-cari-review]').count(),0);
+   assert.equal(await page.locator('[data-cari-review], [data-cari-entry-review]').count(),0);
    assert.equal(await page.getByLabel('Hareket türü').count(),1);
    assert.equal(await page.getByLabel('Müşteri adı soyadı').count(),1);
    await page.getByLabel('Müşteri adı soyadı').fill('Ahmet Test');
@@ -154,10 +142,20 @@ try {
   if (admin) {
    await page.getByText('Satışçıya borcumuz var').waitFor();
    assert.equal(requests[0].p_account,seller);
+   const marked = page.locator('[data-cari-entry-review="1"]');
+   await marked.waitFor();
+   assert.equal(await marked.getAttribute('aria-pressed'),'false');
+   await marked.click();
+   await page.locator('[data-cari-entry-review="1"][aria-pressed="true"]').waitFor();
+   assert.equal(String(reviewRequests[0].p_entry_id),'1');
+   assert.equal(reviewRequests[0].p_processed,true);
    await page.locator('#cari-back').click();
-   await page.locator('.cari-review-text').getByText('İşaretle',{exact:true}).waitFor();
-   assert.equal(await page.locator('[data-cari-review]').getAttribute('aria-pressed'),'false');
+   assert.equal(await page.locator('[data-cari-review], [data-cari-entry-review]').count(),0);
    await page.locator('.cari-account').click();
+   await page.locator('[data-cari-entry-review="1"][aria-pressed="true"]').waitFor();
+   await page.locator('[data-cari-entry-review="1"]').click();
+   await page.locator('[data-cari-entry-review="1"][aria-pressed="false"]').waitFor();
+   assert.equal(reviewRequests[1].p_processed,false);
    await page.getByRole('button',{name:'Hareketi iptal et',exact:true}).click();
    await page.getByLabel('İşlem nedeni').fill('Yanlış kayıt');
    await page.getByRole('button',{name:'İptali kaydet'}).click();
@@ -216,6 +214,16 @@ try {
    await page.getByText(/Toplam alacak.*Toplam borç/).waitFor();
    assert.equal(requests[5].p_note,'Örnek müşteri EFT');
    await page.getByText('Örnek müşteri EFT',{exact:true}).waitFor();
+   const reviewButtons = page.locator('#cari-history [data-cari-entry-review]');
+   assert.ok(await reviewButtons.count() >= 2);
+   await reviewButtons.first().click();
+   await page.locator('#cari-history [data-cari-entry-review][aria-pressed="true"]').first().waitFor();
+   assert.equal(await reviewButtons.nth(1).getAttribute('aria-pressed'),'false');
+   const savedReviewId = await reviewButtons.first().getAttribute('data-cari-entry-review');
+   await page.locator('#cari-back').click();
+   assert.equal(await page.locator('[data-cari-entry-review], [data-cari-review]').count(),0);
+   await page.locator('.cari-account').click();
+   await page.locator('[data-cari-entry-review="'+savedReviewId+'"][aria-pressed="true"]').waitFor();
   } else {
    await page.getByText(/Bağlantıyı kontrol edip tekrar deneyin/).waitFor();
    await page.getByRole('button',{name:'Kaydet',exact:true}).click();
@@ -245,7 +253,7 @@ try {
   assert.deepEqual(errors,[]);
   await context.close();
  }
- console.log('PASS: seller and admin at 320px, customer receipts/refunds, depot sales, balance directions, commission/reversal, and retry request ID.');
+ console.log('PASS: seller and admin at 320px, admin-only independent persistent movement review ticks, customer receipts/refunds, depot sales, commissions/reversals and retry request ID.');
 } finally {
  await browser?.close();
  server.close();
